@@ -1,5 +1,5 @@
 {
-  "scan_utc": "2026-11-29T17:01:26.863508Z",
+  "scan_utc": "2026-11-29T17:15:50.180180Z",
   "timezone": "UTC",
   "type": "public_proxy_research_only",
   "version": "V5.9.5",
@@ -719,30 +719,30 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-11-29T17:00:00Z",
+        "15m": "2026-11-29T17:15:00Z",
         "1h": "2026-11-29T17:00:00Z",
         "1d": "2026-11-29T00:00:00Z",
         "4h": "2026-11-29T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-11-29T17:00:00Z",
+      "last_complete_candle_utc": "2026-11-29T17:15:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 60039.51,
-          "ema20": 59635.64499514662,
-          "ema50": 59375.07523104889,
-          "rsi14": 66.23298353593997,
-          "atr14": 226.25830831883516,
+          "close": 60054.51,
+          "ema20": 59675.735802708026,
+          "ema50": 59401.85520885624,
+          "rsi14": 66.60335450945382,
+          "atr14": 228.580192184536,
           "support20": 58648.79,
-          "resistance20": 60123.24,
+          "resistance20": 60135.58,
           "bars": 600
         },
         "1h": {
           "close": 60039.51,
-          "ema20": 59375.957220449345,
-          "ema50": 59560.08972761057,
-          "rsi14": 62.47766559448878,
-          "atr14": 417.64780827260387,
+          "ema20": 59375.9572204494,
+          "ema50": 59560.08968104911,
+          "rsi14": 62.47766560333822,
+          "atr14": 417.64780946715706,
           "support20": 58179.11,
           "resistance20": 60135.58,
           "bars": 600
@@ -759,10 +759,10 @@
         },
         "4h": {
           "close": 59913.28,
-          "ema20": 59780.854842611436,
-          "ema50": 60594.522487150265,
-          "rsi14": 50.00622357838649,
-          "atr14": 936.6203853941495,
+          "ema20": 59780.85367582827,
+          "ema50": 60594.510055480925,
+          "rsi14": 50.00626151305272,
+          "atr14": 936.7382087262816,
           "support20": 58179.11,
           "resistance20": 62140.28,
           "bars": 149
@@ -795,22 +795,22 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-11-29T17:00:00Z",
+        "15m": "2026-11-29T17:15:00Z",
         "1h": "2026-11-29T17:00:00Z",
         "1d": "2026-11-29T00:00:00Z",
         "4h": "2026-11-29T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-11-29T17:00:00Z",
+      "last_complete_candle_utc": "2026-11-29T17:15:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 1663.17,
-          "ema20": 1651.795935479342,
-          "ema50": 1644.8666974345078,
-          "rsi14": 65.3517381372858,
-          "atr14": 7.484732072566241,
-          "support20": 1622.66,
-          "resistance20": 1665.96,
+          "close": 1661.32,
+          "ema20": 1652.702189713745,
+          "ema50": 1645.511447395604,
+          "rsi14": 62.845788692186545,
+          "atr14": 7.194143884434444,
+          "support20": 1622.9,
+          "resistance20": 1665.92,
           "bars": 600
         },
         "1h": {
@@ -862,9 +862,9 @@
         "distance_limit": 0.75,
         "structure_ready": false,
         "countertrend": true,
-        "risk_atr": 0.3467838458978177,
+        "risk_atr": 0.5250682316165176,
         "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；逆向反弹或回调尚未结束；历史结构目标",
-        "reference_entry": 1664.48,
+        "reference_entry": 1658.84,
         "reference_stop": 1675.450455337293,
         "minor_obstacle": 1644.62,
         "intermediate_levels": [
@@ -872,18 +872,18 @@
         ],
         "reference_tp1": 1632.0,
         "reference_tp2": 1606.5,
-        "rr_tp1": 2.960679297384059,
-        "rr_tp2": 5.285104238372158,
-        "stop_pct": 0.6590920490058794,
+        "rr_tp1": 1.6158497437297685,
+        "rr_tp2": 3.15102740636424,
+        "stop_pct": 1.001329563869521,
         "proxy_source": "Coinbase ETH-USD spot",
         "name": "Ethereum (USD)",
         "signal_candle_price": 1658.34,
         "entry_quote": {
-          "price": 1664.48,
-          "utc": "2026-11-29T17:01:30.378404820+00:00",
+          "price": 1658.84,
+          "utc": "2026-11-29T17:15:57.748691622+00:00",
           "source": "Coinbase ETH-USD spot",
           "delay_unknown": true,
-          "age_seconds": 5.568364,
+          "age_seconds": 4.145137,
           "delayed": false
         },
         "setup_ready_at_candle": false,
@@ -891,7 +891,7 @@
           1632.0,
           1606.5
         ],
-        "entry_issue": "最新价格未保持回踩确认；止损距离过小"
+        "entry_issue": "最新价格未保持回踩确认；最新价格盈利空间不足"
       },
       "source_attempts": {},
       "timeframe_sources": {
@@ -1386,9 +1386,9 @@
       "distance_limit": 0.75,
       "structure_ready": false,
       "countertrend": true,
-      "risk_atr": 0.3467838458978177,
+      "risk_atr": 0.5250682316165176,
       "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；逆向反弹或回调尚未结束；历史结构目标",
-      "reference_entry": 1664.48,
+      "reference_entry": 1658.84,
       "reference_stop": 1675.450455337293,
       "minor_obstacle": 1644.62,
       "intermediate_levels": [
@@ -1396,16 +1396,16 @@
       ],
       "reference_tp1": 1632.0,
       "reference_tp2": 1606.5,
-      "rr_tp1": 2.960679297384059,
-      "rr_tp2": 5.285104238372158,
-      "stop_pct": 0.6590920490058794,
+      "rr_tp1": 1.6158497437297685,
+      "rr_tp2": 3.15102740636424,
+      "stop_pct": 1.001329563869521,
       "signal_candle_price": 1658.34,
       "entry_quote": {
-        "price": 1664.48,
-        "utc": "2026-11-29T17:01:30.378404820+00:00",
+        "price": 1658.84,
+        "utc": "2026-11-29T17:15:57.748691622+00:00",
         "source": "Coinbase ETH-USD spot",
         "delay_unknown": true,
-        "age_seconds": 5.568364,
+        "age_seconds": 4.145137,
         "delayed": false
       },
       "setup_ready_at_candle": false,
@@ -1413,7 +1413,7 @@
         1632.0,
         1606.5
       ],
-      "entry_issue": "最新价格未保持回踩确认；止损距离过小"
+      "entry_issue": "最新价格未保持回踩确认；最新价格盈利空间不足"
     }
   ],
   "research_setups": [],
