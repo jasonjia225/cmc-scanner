@@ -1,5 +1,5 @@
 {
-  "scan_utc": "2026-12-08T10:31:01.683116Z",
+  "scan_utc": "2026-12-08T10:45:48.138086Z",
   "timezone": "UTC",
   "type": "public_proxy_research_only",
   "version": "V5.9.5",
@@ -397,33 +397,33 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-08T10:30:00Z",
+        "15m": "2026-12-08T10:45:00Z",
         "1h": "2026-12-08T10:00:00Z",
         "1d": "2026-12-08T00:00:00Z",
-        "4h": "2026-12-07T16:00:00Z"
+        "4h": "2026-12-08T08:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-08T10:30:00Z",
+      "last_complete_candle_utc": "2026-12-08T10:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 25823.8,
-          "ema20": 25907.293182002504,
-          "ema50": 25905.027155299045,
-          "rsi14": 29.802432496522997,
-          "atr14": 34.12588297566835,
-          "support20": 25834.3,
+          "close": 25809.8,
+          "ema20": 25898.008117049885,
+          "ema50": 25901.292757084117,
+          "rsi14": 27.976843607244746,
+          "atr14": 33.759748477406326,
+          "support20": 25818.8,
           "resistance20": 25991.3,
           "bars": 499
         },
         "1h": {
-          "close": 213.10000610351562,
-          "ema20": 213.06640427500406,
-          "ema50": 212.20724907273907,
-          "rsi14": 51.70552571279222,
-          "atr14": 0.6210361214352716,
-          "support20": 211.75,
-          "resistance20": 214.14999389648438,
-          "bars": 585
+          "close": 25873.3,
+          "ema20": 25895.287289754902,
+          "ema50": 25855.23948675988,
+          "rsi14": 48.359854460901026,
+          "atr14": 60.13049265525745,
+          "support20": 25786.8,
+          "resistance20": 25991.3,
+          "bars": 499
         },
         "1d": {
           "close": 25884.8,
@@ -436,66 +436,67 @@
           "bars": 499
         },
         "4h": {
-          "close": 213.0,
-          "ema20": 211.66336573215634,
-          "ema50": 211.82683237977818,
-          "rsi14": 55.68936289610926,
-          "atr14": 1.5468988960728942,
-          "support20": 203.89999389648438,
-          "resistance20": 214.14999389648438,
-          "bars": 129
+          "close": 25945.8,
+          "ema20": 25810.704631298067,
+          "ema50": 25706.020988213993,
+          "rsi14": 60.596816749784125,
+          "atr14": 127.63510395465615,
+          "support20": 25499.0,
+          "resistance20": 26003.3,
+          "bars": 118
         }
       },
       "watch": {
-        "mode": "Range Breakout",
-        "timeframe": "15m",
-        "direction": "Sell",
-        "score": 8.0,
-        "reason": "横盘突破、量能及动量",
+        "mode": "Trend",
+        "timeframe": "4h",
+        "direction": "Buy",
+        "score": 10.0,
+        "reason": "趋势回调确认、方向及动量评分",
         "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
-        "reference_candle_close_utc": "2026-12-08T10:30:00Z",
-        "reference_price": 25823.8,
+        "reference_candle_close_utc": "2026-12-08T08:00:00Z",
+        "reference_price": 25945.8,
         "proxy_only": true,
         "setup_ready": false,
-        "trigger_price": 25834.3,
-        "trigger_utc": "2026-12-08T10:15:00Z",
-        "atr": 34.12588297566835,
-        "distance_atr": 0.4542007018851777,
+        "trigger_price": 25935.8,
+        "trigger_utc": "2026-12-08T04:00:00Z",
+        "atr": 127.63510395465615,
+        "distance_atr": 0.0,
         "distance_limit": 0.75,
         "structure_ready": true,
-        "countertrend": false,
-        "risk_atr": 1.4542007018852205,
-        "risk_note": "距离参考触发点 0.31 ATR；近端阻力/支撑挡住2R=False；真实技术目标未核实；非CMC代理仅观察",
-        "reference_entry": 25818.8,
-        "reference_stop": 25868.42588297567,
-        "minor_obstacle": 25788.3,
+        "countertrend": true,
+        "risk_atr": 0.4527792856025613,
+        "risk_note": "距离参考触发点 0.08 ATR；近端阻力/支撑挡住2R=True；逆向反弹或回调尚未结束；历史结构目标；非CMC代理仅观察",
+        "reference_entry": 25806.3,
+        "reference_stop": 25748.5094688136,
+        "minor_obstacle": 25809.5,
         "intermediate_levels": [
-          25788.3,
-          25734.8,
-          25686.8
+          25809.5,
+          26156.2,
+          26646.5,
+          26842.2
         ],
-        "reference_tp1": null,
-        "reference_tp2": null,
-        "rr_tp1": 0.0,
-        "rr_tp2": 0.0,
-        "stop_pct": 0.1922083248472811,
+        "reference_tp1": 25928.0,
+        "reference_tp2": 26003.3,
+        "rr_tp1": 2.1058813182988225,
+        "rr_tp2": 3.4088629392347207,
+        "stop_pct": 0.22393962399258266,
         "proxy_source": "OANDA DE30_EUR cfd proxy",
         "name": "Germany 40 - Cash",
-        "signal_candle_price": 25823.8,
+        "signal_candle_price": 25945.8,
         "entry_quote": {
-          "price": 25818.8,
-          "bid": 25817.3,
-          "ask": 25820.3,
-          "utc": "2026-12-08T10:31:12.768422797+00:00",
+          "price": 25806.3,
+          "bid": 25805.3,
+          "ask": 25807.3,
+          "utc": "2026-12-08T10:45:49.808490671+00:00",
           "source": "OANDA DE30_EUR cfd proxy",
           "delay_unknown": true
         },
         "setup_ready_at_candle": false,
         "original_targets": [
-          null,
-          null
+          26003.3,
+          26596.2
         ],
-        "entry_issue": "最新价格盈利空间不足"
+        "entry_issue": "最新价格未保持回踩确认；止损距离过小"
       },
       "source_attempts": {
         "15m FDAX=F": {
@@ -529,22 +530,10 @@
           "volume_available": false
         },
         "1h DE30_EUR": {
-          "error": "OANDA HTTP 504",
-          "status": "获取失败或无数据",
-          "bars": 0,
-          "volume_available": false
-        },
-        "1h unconfigured": {
-          "error": "Twelve Data key or instrument not configured",
-          "status": "获取失败或无数据",
-          "bars": 0,
-          "volume_available": false
-        },
-        "1h EXS1.DE": {
           "error": null,
           "status": "可用",
-          "bars": 585,
-          "volume_available": true
+          "bars": 499,
+          "volume_available": false
         },
         "1d FDAX=F": {
           "error": "query1.finance.yahoo.com: HTTP 404; query2.finance.yahoo.com: HTTP 404",
@@ -567,14 +556,14 @@
       },
       "timeframe_sources": {
         "15m": "OANDA DE30_EUR cfd proxy",
-        "1h": "Yahoo Finance EXS1.DE etf proxy",
+        "1h": "OANDA DE30_EUR cfd proxy",
         "1d": "OANDA DE30_EUR cfd proxy",
-        "4h": "Yahoo Finance EXS1.DE etf proxy"
+        "4h": "OANDA DE30_EUR cfd proxy"
       },
       "session_status": {
         "15m": "可用",
         "1h": "可用",
-        "4h": "数据延迟或过期（休市状态未核实）",
+        "4h": "可用",
         "1d": "可用"
       },
       "screen_reason": "有候选"
@@ -590,23 +579,23 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-08T10:30:00Z",
+        "15m": "2026-12-08T10:45:00Z",
         "1h": "2026-12-08T10:00:00Z",
         "1d": "2026-12-08T05:00:00Z",
         "4h": "2026-12-08T08:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-08T10:30:00Z",
+      "last_complete_candle_utc": "2026-12-08T10:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 26629.25,
-          "ema20": 26665.37205486315,
-          "ema50": 26634.55021399813,
-          "rsi14": 44.44973862815092,
-          "atr14": 43.10355959138494,
+          "close": 26603.5,
+          "ema20": 26659.048639207253,
+          "ema50": 26633.144169466104,
+          "rsi14": 40.28556645037865,
+          "atr14": 42.87422370220438,
           "support20": 26595.0,
           "resistance20": 26742.5,
-          "bars": 298
+          "bars": 299
         },
         "1h": {
           "close": 26644.75,
@@ -657,26 +646,26 @@
         "distance_limit": 0.75,
         "structure_ready": false,
         "countertrend": false,
-        "risk_atr": 1.3302355687742675,
+        "risk_atr": 1.4123673517338262,
         "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
-        "reference_entry": 26629.25,
+        "reference_entry": 26603.5,
         "reference_stop": 27046.30615854953,
         "minor_obstacle": null,
         "intermediate_levels": [],
-        "reference_tp1": 26621.25,
-        "reference_tp2": 26366.5,
-        "rr_tp1": 0.01918206897560991,
-        "rr_tp2": 0.630011077917688,
-        "stop_pct": 1.566158110159057,
+        "reference_tp1": 26366.5,
+        "reference_tp2": 25241.5,
+        "rr_tp1": 0.5352229083179972,
+        "rr_tp2": 3.075837979447731,
+        "stop_pct": 1.664465797919562,
         "proxy_source": "Yahoo Finance NQ=F futures proxy",
         "name": "US NDAQ 100 - Cash",
         "signal_candle_price": 26701.0,
         "entry_quote": {
-          "price": 26629.25,
-          "utc": "2026-12-08T10:21:04+00:00",
+          "price": 26603.5,
+          "utc": "2026-12-08T10:35:50+00:00",
           "source": "Yahoo Finance NQ=F futures proxy",
           "delay_unknown": true,
-          "age_seconds": 609.372029,
+          "age_seconds": 603.10037,
           "delayed": true
         },
         "setup_ready_at_candle": false,
@@ -690,7 +679,7 @@
         "15m NQ=F": {
           "error": null,
           "status": "可用",
-          "bars": 298,
+          "bars": 299,
           "volume_available": true
         },
         "1h NQ=F": {
@@ -731,20 +720,20 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-08T10:30:00Z",
+        "15m": "2026-12-08T10:45:00Z",
         "1h": "2026-12-08T10:00:00Z",
         "1d": "2026-12-08T00:00:00Z",
         "4h": "2026-12-08T08:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-08T10:30:00Z",
+      "last_complete_candle_utc": "2026-12-08T10:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 47523.88,
-          "ema20": 47530.49698630637,
-          "ema50": 47431.7532742677,
-          "rsi14": 51.05198837853588,
-          "atr14": 236.2995809379073,
+          "close": 47335.19,
+          "ema20": 47511.89632094386,
+          "ema50": 47427.96647919485,
+          "rsi14": 45.17946703312754,
+          "atr14": 239.55175372805638,
           "support20": 47165.95,
           "resistance20": 48000.04,
           "bars": 600
@@ -807,20 +796,20 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-08T10:30:00Z",
+        "15m": "2026-12-08T10:45:00Z",
         "1h": "2026-12-08T10:00:00Z",
         "1d": "2026-12-08T00:00:00Z",
         "4h": "2026-12-08T08:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-08T10:30:00Z",
+      "last_complete_candle_utc": "2026-12-08T10:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 1444.93,
-          "ema20": 1444.1716387815256,
-          "ema50": 1445.4801762404782,
-          "rsi14": 51.00099977837699,
-          "atr14": 6.931298577713085,
+          "close": 1440.77,
+          "ema20": 1443.847673183285,
+          "ema50": 1445.2954634466164,
+          "rsi14": 46.6134595426542,
+          "atr14": 6.922634393590719,
           "support20": 1431.93,
           "resistance20": 1456.38,
           "bars": 600
@@ -858,50 +847,55 @@
       },
       "watch": {
         "mode": "Trend",
-        "timeframe": "4h",
+        "timeframe": "15m",
         "direction": "Sell",
         "score": 8.0,
         "reason": "趋势回调确认、方向及动量评分",
         "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
-        "reference_candle_close_utc": "2026-12-08T08:00:00Z",
-        "reference_price": 1441.2,
+        "reference_candle_close_utc": "2026-12-08T10:45:00Z",
+        "reference_price": 1440.77,
         "proxy_only": true,
         "setup_ready": false,
-        "trigger_price": 1422.93,
-        "trigger_utc": "2026-12-08T04:00:00Z",
-        "atr": 48.276237693571865,
-        "distance_atr": 0.0,
+        "trigger_price": 1442.08,
+        "trigger_utc": "2026-12-08T10:30:00Z",
+        "atr": 6.922634393590719,
+        "distance_atr": 0.32790984919002053,
         "distance_limit": 0.75,
-        "structure_ready": false,
+        "structure_ready": true,
         "countertrend": false,
-        "risk_atr": 0.5502266244664001,
-        "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=False；历史结构目标",
-        "reference_entry": 1444.3,
-        "reference_stop": 1470.8628713080716,
+        "risk_atr": 1.1667220683436714,
+        "risk_note": "距离参考触发点 0.19 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
+        "reference_entry": 1439.81,
+        "reference_stop": 1447.8867903180771,
         "minor_obstacle": null,
-        "intermediate_levels": [],
-        "reference_tp1": 1313.14,
-        "reference_tp2": 1242.22,
-        "rr_tp1": 4.937719212611793,
-        "rr_tp2": 7.6076113028712395,
-        "stop_pct": 1.8391519288286116,
+        "intermediate_levels": [
+          1433.53,
+          1426.4,
+          1422.93,
+          1415.39
+        ],
+        "reference_tp1": 1437.19,
+        "reference_tp2": 1313.14,
+        "rr_tp1": 0.3243862842564942,
+        "rr_tp2": 15.683210162889992,
+        "stop_pct": 0.560962232383245,
         "proxy_source": "Coinbase ETH-USD spot",
         "name": "Ethereum (USD)",
-        "signal_candle_price": 1441.2,
+        "signal_candle_price": 1440.77,
         "entry_quote": {
-          "price": 1444.3,
-          "utc": "2026-12-08T10:31:15.243025275+00:00",
+          "price": 1439.81,
+          "utc": "2026-12-08T10:45:56.027605761+00:00",
           "source": "Coinbase ETH-USD spot",
           "delay_unknown": true,
-          "age_seconds": 2.8568569999999998,
+          "age_seconds": 1.516082,
           "delayed": false
         },
         "setup_ready_at_candle": false,
         "original_targets": [
-          1313.14,
-          1242.22
+          1437.19,
+          1313.14
         ],
-        "entry_issue": "最新价格未保持回踩确认"
+        "entry_issue": "最新价格盈利空间不足"
       },
       "source_attempts": {},
       "timeframe_sources": {
@@ -929,20 +923,20 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-08T10:30:00Z",
+        "15m": "2026-12-08T10:45:00Z",
         "1h": "2026-12-08T10:00:00Z",
         "1d": "2026-12-08T00:00:00Z",
         "4h": "2026-12-07T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-08T10:30:00Z",
+      "last_complete_candle_utc": "2026-12-08T10:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 22497.3,
-          "ema20": 22514.632144930853,
-          "ema50": 22482.93186436495,
-          "rsi14": 47.35175616582852,
-          "atr14": 33.87584886585775,
+          "close": 22481.8,
+          "ema20": 22511.505273985058,
+          "ema50": 22482.88747748325,
+          "rsi14": 44.18624017824231,
+          "atr14": 32.956145375439334,
           "support20": 22493.8,
           "resistance20": 22595.3,
           "bars": 499
@@ -969,7 +963,58 @@
         },
         "4h": null
       },
-      "watch": null,
+      "watch": {
+        "mode": "Range Breakout",
+        "timeframe": "15m",
+        "direction": "Sell",
+        "score": 8.0,
+        "reason": "横盘突破、量能及动量",
+        "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
+        "reference_candle_close_utc": "2026-12-08T10:45:00Z",
+        "reference_price": 22481.8,
+        "proxy_only": true,
+        "setup_ready": false,
+        "trigger_price": 22493.8,
+        "trigger_utc": "2026-12-08T05:30:00Z",
+        "atr": 32.956145375439334,
+        "distance_atr": 0.5006653482082597,
+        "distance_limit": 0.75,
+        "structure_ready": true,
+        "countertrend": false,
+        "risk_atr": 1.5006653482082652,
+        "risk_note": "距离参考触发点 0.36 ATR；近端阻力/支撑挡住2R=True；历史结构目标；非CMC代理仅观察",
+        "reference_entry": 22477.300000000003,
+        "reference_stop": 22526.75614537544,
+        "minor_obstacle": null,
+        "intermediate_levels": [
+          22365.3,
+          22334.3,
+          22322.3,
+          22253.8
+        ],
+        "reference_tp1": 22444.2,
+        "reference_tp2": 22406.3,
+        "rr_tp1": 0.6692798184882894,
+        "rr_tp2": 1.4356153206244064,
+        "stop_pct": 0.22002707342712816,
+        "proxy_source": "OANDA HK33_HKD cfd proxy",
+        "name": "Hong Kong 50 - Cash",
+        "signal_candle_price": 22481.8,
+        "entry_quote": {
+          "price": 22477.300000000003,
+          "bid": 22474.4,
+          "ask": 22480.2,
+          "utc": "2026-12-08T10:45:56.557985946+00:00",
+          "source": "OANDA HK33_HKD cfd proxy",
+          "delay_unknown": true
+        },
+        "setup_ready_at_candle": false,
+        "original_targets": [
+          22444.2,
+          22406.3
+        ],
+        "entry_issue": "最新价格盈利空间不足"
+      },
       "source_attempts": {
         "15m HSI=F": {
           "error": "query1.finance.yahoo.com: HTTP 404; query2.finance.yahoo.com: HTTP 404",
@@ -1020,7 +1065,7 @@
         "4h": "数据延迟或过期（休市状态未核实）",
         "1d": "可用"
       },
-      "screen_reason": "无8分候选或数据不足"
+      "screen_reason": "有候选"
     },
     {
       "name": "NZD/USD",
@@ -1033,23 +1078,23 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-08T10:30:00Z",
+        "15m": "2026-12-08T10:45:00Z",
         "1h": "2026-12-08T10:00:00Z",
         "1d": "2026-12-08T00:00:00Z",
         "4h": "2026-12-08T08:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-08T10:30:00Z",
+      "last_complete_candle_utc": "2026-12-08T10:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 0.5403360724449158,
-          "ema20": 0.5402891403363719,
-          "ema50": 0.540248270496332,
-          "rsi14": 50.68292485029783,
-          "atr14": 0.0002911883533324147,
+          "close": 0.5402776598930359,
+          "ema20": 0.540288046960816,
+          "ema50": 0.5402494230216929,
+          "rsi14": 49.51910564438273,
+          "atr14": 0.0002787338355057969,
           "support20": 0.5397236347198486,
           "resistance20": 0.5413013100624084,
-          "bars": 422
+          "bars": 423
         },
         "1h": {
           "close": 0.5398985147476196,
@@ -1109,53 +1154,53 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-08T10:30:00Z",
+        "15m": "2026-12-08T10:45:00Z",
         "1h": "2026-12-08T10:00:00Z",
-        "1d": "2026-12-08T05:00:00Z",
+        "1d": "2026-12-08T00:00:00Z",
         "4h": "2026-12-08T08:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-08T10:30:00Z",
+      "last_complete_candle_utc": "2026-12-08T10:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 3805.199951171875,
-          "ema20": 3804.7131070075416,
-          "ema50": 3802.893210022163,
-          "rsi14": 50.82193165987599,
-          "atr14": 7.517236152371358,
-          "support20": 3794.10009765625,
-          "resistance20": 3815.800048828125,
-          "bars": 298
+          "close": 3778.66,
+          "ema20": 3780.126309930225,
+          "ema50": 3778.2212744573067,
+          "rsi14": 48.73873900287707,
+          "atr14": 7.585417483402253,
+          "support20": 3771.4,
+          "resistance20": 3790.92,
+          "bars": 499
         },
         "1h": {
-          "close": 3803.89990234375,
-          "ema20": 3799.2394377438522,
-          "ema50": 3780.013672299378,
-          "rsi14": 53.400519996171866,
-          "atr14": 18.46880666994146,
-          "support20": 3771.60009765625,
-          "resistance20": 3820.89990234375,
-          "bars": 1465
+          "close": 3778.955,
+          "ema20": 3774.6174903233314,
+          "ema50": 3755.818952320955,
+          "rsi14": 53.42240504675803,
+          "atr14": 17.965125742158,
+          "support20": 3747.495,
+          "resistance20": 3795.415,
+          "bars": 499
         },
         "1d": {
-          "close": 3784.800048828125,
-          "ema20": 3771.643916777457,
-          "ema50": 3937.2186577267216,
-          "rsi14": 47.82886053107723,
-          "atr14": 114.78310048401795,
-          "support20": 3425.199951171875,
-          "resistance20": 4157.7001953125,
-          "bars": 127
+          "close": 3777.885,
+          "ema20": 3736.8560641513136,
+          "ema50": 3873.7101561730815,
+          "rsi14": 50.69564176453518,
+          "atr14": 95.16520715678709,
+          "support20": 3426.805,
+          "resistance20": 3923.09,
+          "bars": 499
         },
         "4h": {
-          "close": 3806.5,
-          "ema20": 3749.855600525987,
-          "ema50": 3724.5032624950454,
-          "rsi14": 61.52932050563426,
-          "atr14": 45.82019706501672,
-          "support20": 3610.800048828125,
-          "resistance20": 3847.800048828125,
-          "bars": 320
+          "close": 3781.63,
+          "ema20": 3726.709010130815,
+          "ema50": 3699.126780912497,
+          "rsi14": 61.65387639209425,
+          "atr14": 43.957245422598085,
+          "support20": 3586.7,
+          "resistance20": 3823.34,
+          "bars": 108
         }
       },
       "watch": {
@@ -1166,45 +1211,331 @@
         "reason": "趋势回调确认、方向及动量评分",
         "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
         "reference_candle_close_utc": "2026-12-08T10:00:00Z",
-        "reference_price": 3803.89990234375,
+        "reference_price": 3778.955,
         "proxy_only": true,
         "setup_ready": false,
-        "trigger_price": 3800.0,
+        "trigger_price": 3775.41,
         "trigger_utc": "2026-12-08T09:00:00Z",
-        "atr": 18.46880666994146,
-        "distance_atr": 0.3086284946215144,
+        "atr": 17.965125742158,
+        "distance_atr": 0.05315854805061949,
         "distance_limit": 0.75,
         "structure_ready": true,
-        "countertrend": false,
-        "risk_atr": 0.7927173967639386,
-        "risk_note": "距离参考触发点 0.21 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
-        "reference_entry": 3805.7,
-        "reference_stop": 3791.0594556552674,
+        "countertrend": true,
+        "risk_atr": 0.5379610397030227,
+        "risk_note": "距离参考触发点 0.20 ATR；近端阻力/支撑挡住2R=True；逆向反弹或回调尚未结束；历史结构目标；非CMC代理仅观察",
+        "reference_entry": 3776.365,
+        "reference_stop": 3766.700462277353,
         "minor_obstacle": null,
         "intermediate_levels": [
-          3894.0,
-          4143.2998046875
+          3891.075
         ],
-        "reference_tp1": 3813.89990234375,
-        "reference_tp2": 3820.89990234375,
-        "rr_tp1": 0.560081794137691,
-        "rr_tp2": 1.0382060930144972,
-        "stop_pct": 0.3847004321079555,
-        "proxy_source": "Yahoo Finance COMEX gold futures proxy",
+        "reference_tp1": 3778.105,
+        "reference_tp2": 3789.085,
+        "rr_tp1": 0.18003965113850243,
+        "rr_tp2": 1.3161519324606237,
+        "stop_pct": 0.25592170573148665,
+        "proxy_source": "OANDA XAU_USD cfd proxy",
         "name": "Gold - Cash",
-        "signal_candle_price": 3803.89990234375,
+        "signal_candle_price": 3778.955,
         "entry_quote": {
-          "price": 3805.7,
-          "utc": "2026-12-08T10:21:23+00:00",
-          "source": "Yahoo Finance COMEX gold futures proxy",
+          "price": 3776.365,
+          "bid": 3776.16,
+          "ask": 3776.57,
+          "utc": "2026-12-08T10:46:00.198231695+00:00",
+          "source": "OANDA XAU_USD cfd proxy",
+          "delay_unknown": true
+        },
+        "setup_ready_at_candle": false,
+        "original_targets": [
+          3789.085,
+          3795.415
+        ],
+        "entry_issue": "最新价格盈利空间不足"
+      },
+      "source_attempts": {
+        "OANDA pricing": {
+          "error": null
+        },
+        "OANDA 15m": {
+          "error": null,
+          "bars": 499
+        },
+        "OANDA 1h": {
+          "error": null,
+          "bars": 499
+        },
+        "OANDA 1d": {
+          "error": null,
+          "bars": 499
+        }
+      },
+      "timeframe_sources": {
+        "15m": "OANDA XAU_USD cfd proxy",
+        "1h": "OANDA XAU_USD cfd proxy",
+        "1d": "OANDA XAU_USD cfd proxy",
+        "4h": "OANDA XAU_USD cfd proxy"
+      },
+      "session_status": {
+        "15m": "可用",
+        "1h": "可用",
+        "4h": "可用",
+        "1d": "可用"
+      },
+      "screen_reason": "有候选"
+    },
+    {
+      "name": "Silver - Cash",
+      "proxy_source": "Yahoo Finance COMEX silver futures proxy",
+      "currency": null,
+      "timeframes": {
+        "15m": true,
+        "1h": true,
+        "1d": true,
+        "4h": true
+      },
+      "candle_close_utc": {
+        "15m": "2026-12-08T10:45:00Z",
+        "1h": "2026-12-08T10:00:00Z",
+        "1d": "2026-12-08T05:00:00Z",
+        "4h": "2026-12-08T08:00:00Z"
+      },
+      "last_complete_candle_utc": "2026-12-08T10:45:00Z",
+      "errors": {},
+      "metrics": {
+        "15m": {
+          "close": 45.814998626708984,
+          "ema20": 45.86889168056319,
+          "ema50": 45.79506478972202,
+          "rsi14": 47.07060525805427,
+          "atr14": 0.1381709395545785,
+          "support20": 45.724998474121094,
+          "resistance20": 46.17499923706055,
+          "bars": 299
+        },
+        "1h": {
+          "close": 45.81999969482422,
+          "ema20": 45.72081376791063,
+          "ema50": 45.564227572746404,
+          "rsi14": 53.13059737595408,
+          "atr14": 0.3643171591039329,
+          "support20": 44.7400016784668,
+          "resistance20": 46.224998474121094,
+          "bars": 1461
+        },
+        "1d": {
+          "close": 44.63399887084961,
+          "ema20": 45.89610413652574,
+          "ema50": 50.91542766848197,
+          "rsi14": 42.33732311536496,
+          "atr14": 1.9570912558541562,
+          "support20": 40.051998138427734,
+          "resistance20": 53.209999084472656,
+          "bars": 127
+        },
+        "4h": {
+          "close": 45.900001525878906,
+          "ema20": 45.1802960042961,
+          "ema50": 44.88032669196769,
+          "rsi14": 55.93022499822982,
+          "atr14": 1.0350995891448702,
+          "support20": 42.91999816894531,
+          "resistance20": 47.415000915527344,
+          "bars": 316
+        }
+      },
+      "watch": {
+        "mode": "Trend",
+        "timeframe": "1h",
+        "direction": "Buy",
+        "score": 8.0,
+        "reason": "趋势回调确认、方向及动量评分",
+        "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
+        "reference_candle_close_utc": "2026-12-08T10:00:00Z",
+        "reference_price": 45.81999969482422,
+        "proxy_only": true,
+        "setup_ready": false,
+        "trigger_price": 45.95500183105469,
+        "trigger_utc": "2026-12-08T09:00:00Z",
+        "atr": 0.3643171591039329,
+        "distance_atr": 0.0,
+        "distance_limit": 0.75,
+        "structure_ready": false,
+        "countertrend": false,
+        "risk_atr": 0.5470416877982675,
+        "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
+        "reference_entry": 45.815,
+        "reference_stop": 45.61570332638991,
+        "minor_obstacle": null,
+        "intermediate_levels": [
+          47.91999816894531
+        ],
+        "reference_tp1": 46.224998474121094,
+        "reference_tp2": 46.369998931884766,
+        "rr_tp1": 2.0572268803805467,
+        "rr_tp2": 2.784787732938269,
+        "stop_pct": 0.4350031073012887,
+        "proxy_source": "Yahoo Finance COMEX silver futures proxy",
+        "name": "Silver - Cash",
+        "signal_candle_price": 45.81999969482422,
+        "entry_quote": {
+          "price": 45.815,
+          "utc": "2026-12-08T10:35:55+00:00",
+          "source": "Yahoo Finance COMEX silver futures proxy",
           "delay_unknown": true,
-          "age_seconds": 612.49769,
+          "age_seconds": 612.596328,
           "delayed": true
         },
         "setup_ready_at_candle": false,
         "original_targets": [
-          3813.89990234375,
-          3820.89990234375
+          46.224998474121094,
+          46.369998931884766
+        ],
+        "entry_issue": "报价时间距今10分钟，仅观察；最新价格未保持回踩确认"
+      },
+      "source_attempts": {
+        "OANDA pricing": {
+          "error": null
+        },
+        "OANDA 15m": {
+          "error": "OANDA HTTP 504",
+          "bars": 0
+        },
+        "OANDA 1h": {
+          "error": null,
+          "bars": 499
+        },
+        "OANDA 1d": {
+          "error": null,
+          "bars": 499
+        }
+      },
+      "timeframe_sources": {
+        "15m": "Yahoo Finance COMEX silver futures proxy",
+        "1h": "Yahoo Finance COMEX silver futures proxy",
+        "1d": "Yahoo Finance COMEX silver futures proxy",
+        "4h": "Yahoo Finance COMEX silver futures proxy"
+      },
+      "session_status": {
+        "15m": "可用",
+        "1h": "可用",
+        "4h": "可用",
+        "1d": "可用"
+      },
+      "screen_reason": "有候选"
+    },
+    {
+      "name": "Crude Oil West Texas - Cash",
+      "proxy_source": "Yahoo Finance NYMEX WTI futures proxy",
+      "currency": null,
+      "timeframes": {
+        "15m": true,
+        "1h": true,
+        "1d": true,
+        "4h": true
+      },
+      "candle_close_utc": {
+        "15m": "2026-12-08T10:45:00Z",
+        "1h": "2026-12-08T10:00:00Z",
+        "1d": "2026-12-08T05:00:00Z",
+        "4h": "2026-12-08T08:00:00Z"
+      },
+      "last_complete_candle_utc": "2026-12-08T10:45:00Z",
+      "errors": {},
+      "metrics": {
+        "15m": {
+          "close": 82.05000305175781,
+          "ema20": 81.74362739760194,
+          "ema50": 81.69333644393278,
+          "rsi14": 62.4471958447266,
+          "atr14": 0.2444642340393279,
+          "support20": 81.0,
+          "resistance20": 82.38999938964844,
+          "bars": 299
+        },
+        "1h": {
+          "close": 81.93000030517578,
+          "ema20": 81.91744669699273,
+          "ema50": 82.75638699663624,
+          "rsi14": 46.69243783342598,
+          "atr14": 0.4822001009314009,
+          "support20": 80.80000305175781,
+          "resistance20": 83.66000366210938,
+          "bars": 1464
+        },
+        "1d": {
+          "close": 81.58999633789062,
+          "ema20": 85.70299275928444,
+          "ema50": 88.81952551981206,
+          "rsi14": 39.0857229462313,
+          "atr14": 3.7291481628387646,
+          "support20": 79.06999969482422,
+          "resistance20": 92.52999877929688,
+          "bars": 127
+        },
+        "4h": {
+          "close": 82.20999908447266,
+          "ema20": 83.45773569206139,
+          "ema50": 84.05702067526474,
+          "rsi14": 41.85844995790653,
+          "atr14": 1.2499471343813828,
+          "support20": 80.80000305175781,
+          "resistance20": 88.08999633789062,
+          "bars": 317
+        }
+      },
+      "watch": {
+        "mode": "Trend",
+        "timeframe": "15m",
+        "direction": "Buy",
+        "score": 8.0,
+        "reason": "趋势回调确认、方向及动量评分",
+        "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
+        "reference_candle_close_utc": "2026-12-08T10:45:00Z",
+        "reference_price": 82.05000305175781,
+        "proxy_only": true,
+        "setup_ready": false,
+        "trigger_price": 82.0,
+        "trigger_utc": "2026-12-08T10:30:00Z",
+        "atr": 0.2444642340393279,
+        "distance_atr": 0.16362311712874653,
+        "distance_limit": 0.75,
+        "structure_ready": true,
+        "countertrend": false,
+        "risk_atr": 1.8135213235126069,
+        "risk_note": "距离参考触发点 0.20 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
+        "reference_entry": 82.04,
+        "reference_stop": 81.59665889873351,
+        "minor_obstacle": null,
+        "intermediate_levels": [
+          82.3499984741211,
+          83.37999725341797,
+          83.62999725341797,
+          84.48999786376953,
+          84.63999938964844,
+          87.58999633789062,
+          87.95999908447266,
+          91.41999816894531
+        ],
+        "reference_tp1": 82.12999725341797,
+        "reference_tp2": 83.91000366210938,
+        "rr_tp1": 0.20299776664258357,
+        "rr_tp2": 4.217979467203262,
+        "stop_pct": 0.5403962716558967,
+        "proxy_source": "Yahoo Finance NYMEX WTI futures proxy",
+        "name": "Crude Oil West Texas - Cash",
+        "signal_candle_price": 82.05000305175781,
+        "entry_quote": {
+          "price": 82.04,
+          "utc": "2026-12-08T10:36:11+00:00",
+          "source": "Yahoo Finance NYMEX WTI futures proxy",
+          "delay_unknown": true,
+          "age_seconds": 602.286554,
+          "delayed": true
+        },
+        "setup_ready_at_candle": false,
+        "original_targets": [
+          82.12999725341797,
+          83.91000366210938
         ],
         "entry_issue": "报价时间距今10分钟，仅观察；最新价格盈利空间不足"
       },
@@ -1226,295 +1557,10 @@
         }
       },
       "timeframe_sources": {
-        "15m": "Yahoo Finance COMEX gold futures proxy",
-        "1h": "Yahoo Finance COMEX gold futures proxy",
-        "1d": "Yahoo Finance COMEX gold futures proxy",
-        "4h": "Yahoo Finance COMEX gold futures proxy"
-      },
-      "session_status": {
-        "15m": "可用",
-        "1h": "可用",
-        "4h": "可用",
-        "1d": "可用"
-      },
-      "screen_reason": "有候选"
-    },
-    {
-      "name": "Silver - Cash",
-      "proxy_source": "Yahoo Finance COMEX silver futures proxy",
-      "currency": null,
-      "timeframes": {
-        "15m": true,
-        "1h": true,
-        "1d": true,
-        "4h": true
-      },
-      "candle_close_utc": {
-        "15m": "2026-12-08T10:30:00Z",
-        "1h": "2026-12-08T10:00:00Z",
-        "1d": "2026-12-08T00:00:00Z",
-        "4h": "2026-12-08T08:00:00Z"
-      },
-      "last_complete_candle_utc": "2026-12-08T10:30:00Z",
-      "errors": {},
-      "metrics": {
-        "15m": {
-          "close": 45.72,
-          "ema20": 45.7572756219039,
-          "ema50": 45.67488691379651,
-          "rsi14": 48.422044927250916,
-          "atr14": 0.14863887125498482,
-          "support20": 45.6085,
-          "resistance20": 46.05,
-          "bars": 499
-        },
-        "1h": {
-          "close": 45.7105,
-          "ema20": 45.60161016647406,
-          "ema50": 45.44385188173756,
-          "rsi14": 53.40369544567248,
-          "atr14": 0.36373616664935277,
-          "support20": 44.6395,
-          "resistance20": 46.1075,
-          "bars": 499
-        },
-        "1d": {
-          "close": 45.3665,
-          "ema20": 45.49655274796266,
-          "ema50": 49.586272839029064,
-          "rsi14": 46.36240258874383,
-          "atr14": 2.2236056267346704,
-          "support20": 38.1985,
-          "resistance20": 50.7975,
-          "bars": 499
-        },
-        "4h": {
-          "close": 45.775,
-          "ema20": 45.08024562909971,
-          "ema50": 44.63995278676034,
-          "rsi14": 56.11853620517516,
-          "atr14": 0.9991798162915689,
-          "support20": 42.738,
-          "resistance20": 47.2885,
-          "bars": 108
-        }
-      },
-      "watch": {
-        "mode": "Trend",
-        "timeframe": "1h",
-        "direction": "Buy",
-        "score": 8.0,
-        "reason": "趋势回调确认、方向及动量评分",
-        "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
-        "reference_candle_close_utc": "2026-12-08T10:00:00Z",
-        "reference_price": 45.7105,
-        "proxy_only": true,
-        "setup_ready": false,
-        "trigger_price": 45.8545,
-        "trigger_utc": "2026-12-08T09:00:00Z",
-        "atr": 0.36373616664935277,
-        "distance_atr": 0.0,
-        "distance_limit": 0.75,
-        "structure_ready": false,
-        "countertrend": false,
-        "risk_atr": 0.6257855854467089,
-        "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；历史结构目标；非CMC代理仅观察",
-        "reference_entry": 45.727000000000004,
-        "reference_stop": 45.4993791500052,
-        "minor_obstacle": null,
-        "intermediate_levels": [
-          48.0165
-        ],
-        "reference_tp1": 46.1075,
-        "reference_tp2": 46.2595,
-        "rr_tp1": 1.6716394829765322,
-        "rr_tp2": 2.339416622036811,
-        "stop_pct": 0.4977821636993612,
-        "proxy_source": "OANDA XAG_USD cfd proxy",
-        "name": "Silver - Cash",
-        "signal_candle_price": 45.7105,
-        "entry_quote": {
-          "price": 45.727000000000004,
-          "bid": 45.7153,
-          "ask": 45.7387,
-          "utc": "2026-12-08T10:31:36.063428763+00:00",
-          "source": "OANDA XAG_USD cfd proxy",
-          "delay_unknown": true
-        },
-        "setup_ready_at_candle": false,
-        "original_targets": [
-          46.1075,
-          46.2595
-        ],
-        "entry_issue": "最新价格未保持回踩确认；最新价格盈利空间不足"
-      },
-      "source_attempts": {
-        "OANDA pricing": {
-          "error": null
-        },
-        "OANDA 15m": {
-          "error": null,
-          "bars": 499
-        },
-        "OANDA 1h": {
-          "error": null,
-          "bars": 499
-        },
-        "OANDA 1d": {
-          "error": null,
-          "bars": 499
-        }
-      },
-      "timeframe_sources": {
-        "15m": "OANDA XAG_USD cfd proxy",
-        "1h": "OANDA XAG_USD cfd proxy",
-        "1d": "OANDA XAG_USD cfd proxy",
-        "4h": "OANDA XAG_USD cfd proxy"
-      },
-      "session_status": {
-        "15m": "可用",
-        "1h": "可用",
-        "4h": "可用",
-        "1d": "可用"
-      },
-      "screen_reason": "有候选"
-    },
-    {
-      "name": "Crude Oil West Texas - Cash",
-      "proxy_source": "Yahoo Finance NYMEX WTI futures proxy",
-      "currency": null,
-      "timeframes": {
-        "15m": true,
-        "1h": true,
-        "1d": true,
-        "4h": true
-      },
-      "candle_close_utc": {
-        "15m": "2026-12-08T10:30:00Z",
-        "1h": "2026-12-08T10:00:00Z",
-        "1d": "2026-12-08T00:00:00Z",
-        "4h": "2026-12-08T08:00:00Z"
-      },
-      "last_complete_candle_utc": "2026-12-08T10:30:00Z",
-      "errors": {},
-      "metrics": {
-        "15m": {
-          "close": 82.454,
-          "ema20": 82.2900438091745,
-          "ema50": 82.26356852546535,
-          "rsi14": 57.76529688312708,
-          "atr14": 0.2452491708210381,
-          "support20": 81.563,
-          "resistance20": 82.976,
-          "bars": 499
-        },
-        "1h": {
-          "close": 82.51,
-          "ema20": 82.51310064029823,
-          "ema50": 83.41023994472435,
-          "rsi14": 46.28010288945654,
-          "atr14": 0.48130022024852304,
-          "support20": 81.458,
-          "resistance20": 84.289,
-          "bars": 499
-        },
-        "1d": {
-          "close": 81.757,
-          "ema20": 85.6819608927831,
-          "ema50": 89.08869667767516,
-          "rsi14": 37.69541690825937,
-          "atr14": 3.0226747863600116,
-          "support20": 80.206,
-          "resistance20": 90.052,
-          "bars": 499
-        },
-        "4h": {
-          "close": 82.785,
-          "ema20": 84.23969277770985,
-          "ema50": 84.90369821673129,
-          "rsi14": 40.29462351038476,
-          "atr14": 1.2387715657014424,
-          "support20": 81.458,
-          "resistance20": 88.969,
-          "bars": 108
-        }
-      },
-      "watch": {
-        "mode": "Trend",
-        "timeframe": "15m",
-        "direction": "Buy",
-        "score": 8.0,
-        "reason": "趋势回调确认、方向及动量评分",
-        "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
-        "reference_candle_close_utc": "2026-12-08T10:30:00Z",
-        "reference_price": 82.454,
-        "proxy_only": true,
-        "setup_ready": false,
-        "trigger_price": 82.313,
-        "trigger_utc": "2026-12-08T10:15:00Z",
-        "atr": 0.2452491708210381,
-        "distance_atr": 0.8399620651534202,
-        "distance_limit": 0.75,
-        "structure_ready": true,
-        "countertrend": false,
-        "risk_atr": 1.429463553628618,
-        "risk_note": "距离参考触发点 0.57 ATR；近端阻力/支撑挡住2R=False；历史结构目标；非CMC代理仅观察",
-        "reference_entry": 82.519,
-        "reference_stop": 82.16842524875369,
-        "minor_obstacle": 82.961,
-        "intermediate_levels": [
-          82.961,
-          84.074,
-          84.247,
-          86.37,
-          88.451,
-          88.851
-        ],
-        "reference_tp1": 83.285,
-        "reference_tp2": 85.007,
-        "rr_tp1": 2.184983365963515,
-        "rr_tp2": 7.096917251328051,
-        "stop_pct": 0.4248412501924564,
-        "proxy_source": "OANDA WTICO_USD cfd proxy",
-        "name": "Crude Oil West Texas - Cash",
-        "signal_candle_price": 82.454,
-        "entry_quote": {
-          "price": 82.519,
-          "bid": 82.504,
-          "ask": 82.534,
-          "utc": "2026-12-08T10:31:34.494006656+00:00",
-          "source": "OANDA WTICO_USD cfd proxy",
-          "delay_unknown": true
-        },
-        "setup_ready_at_candle": true,
-        "original_targets": [
-          83.285,
-          85.007
-        ],
-        "entry_issue": "距离触发点过远，勿追单"
-      },
-      "source_attempts": {
-        "OANDA pricing": {
-          "error": null
-        },
-        "OANDA 15m": {
-          "error": null,
-          "bars": 499
-        },
-        "OANDA 1h": {
-          "error": null,
-          "bars": 499
-        },
-        "OANDA 1d": {
-          "error": null,
-          "bars": 499
-        }
-      },
-      "timeframe_sources": {
-        "15m": "OANDA WTICO_USD cfd proxy",
-        "1h": "OANDA WTICO_USD cfd proxy",
-        "1d": "OANDA WTICO_USD cfd proxy",
-        "4h": "OANDA WTICO_USD cfd proxy"
+        "15m": "Yahoo Finance NYMEX WTI futures proxy",
+        "1h": "Yahoo Finance NYMEX WTI futures proxy",
+        "1d": "Yahoo Finance NYMEX WTI futures proxy",
+        "4h": "Yahoo Finance NYMEX WTI futures proxy"
       },
       "session_status": {
         "15m": "可用",
@@ -1527,8 +1573,60 @@
   ],
   "watch_candidates": [
     {
+      "name": "Germany 40 - Cash",
+      "proxy_source": "OANDA DE30_EUR cfd proxy",
+      "mode": "Trend",
+      "timeframe": "4h",
+      "direction": "Buy",
+      "score": 10.0,
+      "reason": "趋势回调确认、方向及动量评分",
+      "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
+      "reference_candle_close_utc": "2026-12-08T08:00:00Z",
+      "reference_price": 25945.8,
+      "proxy_only": true,
+      "setup_ready": false,
+      "trigger_price": 25935.8,
+      "trigger_utc": "2026-12-08T04:00:00Z",
+      "atr": 127.63510395465615,
+      "distance_atr": 0.0,
+      "distance_limit": 0.75,
+      "structure_ready": true,
+      "countertrend": true,
+      "risk_atr": 0.4527792856025613,
+      "risk_note": "距离参考触发点 0.08 ATR；近端阻力/支撑挡住2R=True；逆向反弹或回调尚未结束；历史结构目标；非CMC代理仅观察",
+      "reference_entry": 25806.3,
+      "reference_stop": 25748.5094688136,
+      "minor_obstacle": 25809.5,
+      "intermediate_levels": [
+        25809.5,
+        26156.2,
+        26646.5,
+        26842.2
+      ],
+      "reference_tp1": 25928.0,
+      "reference_tp2": 26003.3,
+      "rr_tp1": 2.1058813182988225,
+      "rr_tp2": 3.4088629392347207,
+      "stop_pct": 0.22393962399258266,
+      "signal_candle_price": 25945.8,
+      "entry_quote": {
+        "price": 25806.3,
+        "bid": 25805.3,
+        "ask": 25807.3,
+        "utc": "2026-12-08T10:45:49.808490671+00:00",
+        "source": "OANDA DE30_EUR cfd proxy",
+        "delay_unknown": true
+      },
+      "setup_ready_at_candle": false,
+      "original_targets": [
+        26003.3,
+        26596.2
+      ],
+      "entry_issue": "最新价格未保持回踩确认；止损距离过小"
+    },
+    {
       "name": "Gold - Cash",
-      "proxy_source": "Yahoo Finance COMEX gold futures proxy",
+      "proxy_source": "OANDA XAU_USD cfd proxy",
       "mode": "Trend",
       "timeframe": "1h",
       "direction": "Buy",
@@ -1536,94 +1634,42 @@
       "reason": "趋势回调确认、方向及动量评分",
       "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
       "reference_candle_close_utc": "2026-12-08T10:00:00Z",
-      "reference_price": 3803.89990234375,
+      "reference_price": 3778.955,
       "proxy_only": true,
       "setup_ready": false,
-      "trigger_price": 3800.0,
+      "trigger_price": 3775.41,
       "trigger_utc": "2026-12-08T09:00:00Z",
-      "atr": 18.46880666994146,
-      "distance_atr": 0.3086284946215144,
+      "atr": 17.965125742158,
+      "distance_atr": 0.05315854805061949,
       "distance_limit": 0.75,
       "structure_ready": true,
-      "countertrend": false,
-      "risk_atr": 0.7927173967639386,
-      "risk_note": "距离参考触发点 0.21 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
-      "reference_entry": 3805.7,
-      "reference_stop": 3791.0594556552674,
+      "countertrend": true,
+      "risk_atr": 0.5379610397030227,
+      "risk_note": "距离参考触发点 0.20 ATR；近端阻力/支撑挡住2R=True；逆向反弹或回调尚未结束；历史结构目标；非CMC代理仅观察",
+      "reference_entry": 3776.365,
+      "reference_stop": 3766.700462277353,
       "minor_obstacle": null,
       "intermediate_levels": [
-        3894.0,
-        4143.2998046875
+        3891.075
       ],
-      "reference_tp1": 3813.89990234375,
-      "reference_tp2": 3820.89990234375,
-      "rr_tp1": 0.560081794137691,
-      "rr_tp2": 1.0382060930144972,
-      "stop_pct": 0.3847004321079555,
-      "signal_candle_price": 3803.89990234375,
+      "reference_tp1": 3778.105,
+      "reference_tp2": 3789.085,
+      "rr_tp1": 0.18003965113850243,
+      "rr_tp2": 1.3161519324606237,
+      "stop_pct": 0.25592170573148665,
+      "signal_candle_price": 3778.955,
       "entry_quote": {
-        "price": 3805.7,
-        "utc": "2026-12-08T10:21:23+00:00",
-        "source": "Yahoo Finance COMEX gold futures proxy",
-        "delay_unknown": true,
-        "age_seconds": 612.49769,
-        "delayed": true
-      },
-      "setup_ready_at_candle": false,
-      "original_targets": [
-        3813.89990234375,
-        3820.89990234375
-      ],
-      "entry_issue": "报价时间距今10分钟，仅观察；最新价格盈利空间不足"
-    },
-    {
-      "name": "Germany 40 - Cash",
-      "proxy_source": "OANDA DE30_EUR cfd proxy",
-      "mode": "Range Breakout",
-      "timeframe": "15m",
-      "direction": "Sell",
-      "score": 8.0,
-      "reason": "横盘突破、量能及动量",
-      "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
-      "reference_candle_close_utc": "2026-12-08T10:30:00Z",
-      "reference_price": 25823.8,
-      "proxy_only": true,
-      "setup_ready": false,
-      "trigger_price": 25834.3,
-      "trigger_utc": "2026-12-08T10:15:00Z",
-      "atr": 34.12588297566835,
-      "distance_atr": 0.4542007018851777,
-      "distance_limit": 0.75,
-      "structure_ready": true,
-      "countertrend": false,
-      "risk_atr": 1.4542007018852205,
-      "risk_note": "距离参考触发点 0.31 ATR；近端阻力/支撑挡住2R=False；真实技术目标未核实；非CMC代理仅观察",
-      "reference_entry": 25818.8,
-      "reference_stop": 25868.42588297567,
-      "minor_obstacle": 25788.3,
-      "intermediate_levels": [
-        25788.3,
-        25734.8,
-        25686.8
-      ],
-      "reference_tp1": null,
-      "reference_tp2": null,
-      "rr_tp1": 0.0,
-      "rr_tp2": 0.0,
-      "stop_pct": 0.1922083248472811,
-      "signal_candle_price": 25823.8,
-      "entry_quote": {
-        "price": 25818.8,
-        "bid": 25817.3,
-        "ask": 25820.3,
-        "utc": "2026-12-08T10:31:12.768422797+00:00",
-        "source": "OANDA DE30_EUR cfd proxy",
+        "price": 3776.365,
+        "bid": 3776.16,
+        "ask": 3776.57,
+        "utc": "2026-12-08T10:46:00.198231695+00:00",
+        "source": "OANDA XAU_USD cfd proxy",
         "delay_unknown": true
       },
       "setup_ready_at_candle": false,
       "original_targets": [
-        null,
-        null
+        3789.085,
+        3795.415
       ],
       "entry_issue": "最新价格盈利空间不足"
     },
@@ -1647,24 +1693,24 @@
       "distance_limit": 0.75,
       "structure_ready": false,
       "countertrend": false,
-      "risk_atr": 1.3302355687742675,
+      "risk_atr": 1.4123673517338262,
       "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
-      "reference_entry": 26629.25,
+      "reference_entry": 26603.5,
       "reference_stop": 27046.30615854953,
       "minor_obstacle": null,
       "intermediate_levels": [],
-      "reference_tp1": 26621.25,
-      "reference_tp2": 26366.5,
-      "rr_tp1": 0.01918206897560991,
-      "rr_tp2": 0.630011077917688,
-      "stop_pct": 1.566158110159057,
+      "reference_tp1": 26366.5,
+      "reference_tp2": 25241.5,
+      "rr_tp1": 0.5352229083179972,
+      "rr_tp2": 3.075837979447731,
+      "stop_pct": 1.664465797919562,
       "signal_candle_price": 26701.0,
       "entry_quote": {
-        "price": 26629.25,
-        "utc": "2026-12-08T10:21:04+00:00",
+        "price": 26603.5,
+        "utc": "2026-12-08T10:35:50+00:00",
         "source": "Yahoo Finance NQ=F futures proxy",
         "delay_unknown": true,
-        "age_seconds": 609.372029,
+        "age_seconds": 603.10037,
         "delayed": true
       },
       "setup_ready_at_candle": false,
@@ -1673,6 +1719,58 @@
         26366.5
       ],
       "entry_issue": "报价时间距今10分钟，仅观察；最新价格未保持回踩确认；最新价格盈利空间不足"
+    },
+    {
+      "name": "Ethereum (USD)",
+      "proxy_source": "Coinbase ETH-USD spot",
+      "mode": "Trend",
+      "timeframe": "15m",
+      "direction": "Sell",
+      "score": 8.0,
+      "reason": "趋势回调确认、方向及动量评分",
+      "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
+      "reference_candle_close_utc": "2026-12-08T10:45:00Z",
+      "reference_price": 1440.77,
+      "proxy_only": true,
+      "setup_ready": false,
+      "trigger_price": 1442.08,
+      "trigger_utc": "2026-12-08T10:30:00Z",
+      "atr": 6.922634393590719,
+      "distance_atr": 0.32790984919002053,
+      "distance_limit": 0.75,
+      "structure_ready": true,
+      "countertrend": false,
+      "risk_atr": 1.1667220683436714,
+      "risk_note": "距离参考触发点 0.19 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
+      "reference_entry": 1439.81,
+      "reference_stop": 1447.8867903180771,
+      "minor_obstacle": null,
+      "intermediate_levels": [
+        1433.53,
+        1426.4,
+        1422.93,
+        1415.39
+      ],
+      "reference_tp1": 1437.19,
+      "reference_tp2": 1313.14,
+      "rr_tp1": 0.3243862842564942,
+      "rr_tp2": 15.683210162889992,
+      "stop_pct": 0.560962232383245,
+      "signal_candle_price": 1440.77,
+      "entry_quote": {
+        "price": 1439.81,
+        "utc": "2026-12-08T10:45:56.027605761+00:00",
+        "source": "Coinbase ETH-USD spot",
+        "delay_unknown": true,
+        "age_seconds": 1.516082,
+        "delayed": false
+      },
+      "setup_ready_at_candle": false,
+      "original_targets": [
+        1437.19,
+        1313.14
+      ],
+      "entry_issue": "最新价格盈利空间不足"
     },
     {
       "name": "Ethereum (USD)",
@@ -1694,24 +1792,24 @@
       "distance_limit": 0.75,
       "structure_ready": false,
       "countertrend": false,
-      "risk_atr": 0.5502266244664001,
+      "risk_atr": 0.6432330436596229,
       "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=False；历史结构目标",
-      "reference_entry": 1444.3,
+      "reference_entry": 1439.81,
       "reference_stop": 1470.8628713080716,
       "minor_obstacle": null,
       "intermediate_levels": [],
       "reference_tp1": 1313.14,
       "reference_tp2": 1242.22,
-      "rr_tp1": 4.937719212611793,
-      "rr_tp2": 7.6076113028712395,
-      "stop_pct": 1.8391519288286116,
+      "rr_tp1": 4.0791718982545175,
+      "rr_tp2": 6.363018673530518,
+      "stop_pct": 2.156733965458751,
       "signal_candle_price": 1441.2,
       "entry_quote": {
-        "price": 1444.3,
-        "utc": "2026-12-08T10:31:15.243025275+00:00",
+        "price": 1439.81,
+        "utc": "2026-12-08T10:45:56.027605761+00:00",
         "source": "Coinbase ETH-USD spot",
         "delay_unknown": true,
-        "age_seconds": 2.8568569999999998,
+        "age_seconds": 1.516082,
         "delayed": false
       },
       "setup_ready_at_candle": false,
@@ -1722,8 +1820,60 @@
       "entry_issue": "最新价格未保持回踩确认"
     },
     {
+      "name": "Hong Kong 50 - Cash",
+      "proxy_source": "OANDA HK33_HKD cfd proxy",
+      "mode": "Range Breakout",
+      "timeframe": "15m",
+      "direction": "Sell",
+      "score": 8.0,
+      "reason": "横盘突破、量能及动量",
+      "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
+      "reference_candle_close_utc": "2026-12-08T10:45:00Z",
+      "reference_price": 22481.8,
+      "proxy_only": true,
+      "setup_ready": false,
+      "trigger_price": 22493.8,
+      "trigger_utc": "2026-12-08T05:30:00Z",
+      "atr": 32.956145375439334,
+      "distance_atr": 0.5006653482082597,
+      "distance_limit": 0.75,
+      "structure_ready": true,
+      "countertrend": false,
+      "risk_atr": 1.5006653482082652,
+      "risk_note": "距离参考触发点 0.36 ATR；近端阻力/支撑挡住2R=True；历史结构目标；非CMC代理仅观察",
+      "reference_entry": 22477.300000000003,
+      "reference_stop": 22526.75614537544,
+      "minor_obstacle": null,
+      "intermediate_levels": [
+        22365.3,
+        22334.3,
+        22322.3,
+        22253.8
+      ],
+      "reference_tp1": 22444.2,
+      "reference_tp2": 22406.3,
+      "rr_tp1": 0.6692798184882894,
+      "rr_tp2": 1.4356153206244064,
+      "stop_pct": 0.22002707342712816,
+      "signal_candle_price": 22481.8,
+      "entry_quote": {
+        "price": 22477.300000000003,
+        "bid": 22474.4,
+        "ask": 22480.2,
+        "utc": "2026-12-08T10:45:56.557985946+00:00",
+        "source": "OANDA HK33_HKD cfd proxy",
+        "delay_unknown": true
+      },
+      "setup_ready_at_candle": false,
+      "original_targets": [
+        22444.2,
+        22406.3
+      ],
+      "entry_issue": "最新价格盈利空间不足"
+    },
+    {
       "name": "Silver - Cash",
-      "proxy_source": "OANDA XAG_USD cfd proxy",
+      "proxy_source": "Yahoo Finance COMEX silver futures proxy",
       "mode": "Trend",
       "timeframe": "1h",
       "direction": "Buy",
@@ -1731,151 +1881,104 @@
       "reason": "趋势回调确认、方向及动量评分",
       "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
       "reference_candle_close_utc": "2026-12-08T10:00:00Z",
-      "reference_price": 45.7105,
+      "reference_price": 45.81999969482422,
       "proxy_only": true,
       "setup_ready": false,
-      "trigger_price": 45.8545,
+      "trigger_price": 45.95500183105469,
       "trigger_utc": "2026-12-08T09:00:00Z",
-      "atr": 0.36373616664935277,
+      "atr": 0.3643171591039329,
       "distance_atr": 0.0,
       "distance_limit": 0.75,
       "structure_ready": false,
       "countertrend": false,
-      "risk_atr": 0.6257855854467089,
-      "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；历史结构目标；非CMC代理仅观察",
-      "reference_entry": 45.727000000000004,
-      "reference_stop": 45.4993791500052,
+      "risk_atr": 0.5470416877982675,
+      "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
+      "reference_entry": 45.815,
+      "reference_stop": 45.61570332638991,
       "minor_obstacle": null,
       "intermediate_levels": [
-        48.0165
+        47.91999816894531
       ],
-      "reference_tp1": 46.1075,
-      "reference_tp2": 46.2595,
-      "rr_tp1": 1.6716394829765322,
-      "rr_tp2": 2.339416622036811,
-      "stop_pct": 0.4977821636993612,
-      "signal_candle_price": 45.7105,
+      "reference_tp1": 46.224998474121094,
+      "reference_tp2": 46.369998931884766,
+      "rr_tp1": 2.0572268803805467,
+      "rr_tp2": 2.784787732938269,
+      "stop_pct": 0.4350031073012887,
+      "signal_candle_price": 45.81999969482422,
       "entry_quote": {
-        "price": 45.727000000000004,
-        "bid": 45.7153,
-        "ask": 45.7387,
-        "utc": "2026-12-08T10:31:36.063428763+00:00",
-        "source": "OANDA XAG_USD cfd proxy",
-        "delay_unknown": true
+        "price": 45.815,
+        "utc": "2026-12-08T10:35:55+00:00",
+        "source": "Yahoo Finance COMEX silver futures proxy",
+        "delay_unknown": true,
+        "age_seconds": 612.596328,
+        "delayed": true
       },
       "setup_ready_at_candle": false,
       "original_targets": [
-        46.1075,
-        46.2595
+        46.224998474121094,
+        46.369998931884766
       ],
-      "entry_issue": "最新价格未保持回踩确认；最新价格盈利空间不足"
+      "entry_issue": "报价时间距今10分钟，仅观察；最新价格未保持回踩确认"
     },
     {
       "name": "Crude Oil West Texas - Cash",
-      "proxy_source": "OANDA WTICO_USD cfd proxy",
+      "proxy_source": "Yahoo Finance NYMEX WTI futures proxy",
       "mode": "Trend",
       "timeframe": "15m",
       "direction": "Buy",
       "score": 8.0,
       "reason": "趋势回调确认、方向及动量评分",
       "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
-      "reference_candle_close_utc": "2026-12-08T10:30:00Z",
-      "reference_price": 82.454,
+      "reference_candle_close_utc": "2026-12-08T10:45:00Z",
+      "reference_price": 82.05000305175781,
       "proxy_only": true,
       "setup_ready": false,
-      "trigger_price": 82.313,
-      "trigger_utc": "2026-12-08T10:15:00Z",
-      "atr": 0.2452491708210381,
-      "distance_atr": 0.8399620651534202,
+      "trigger_price": 82.0,
+      "trigger_utc": "2026-12-08T10:30:00Z",
+      "atr": 0.2444642340393279,
+      "distance_atr": 0.16362311712874653,
       "distance_limit": 0.75,
       "structure_ready": true,
       "countertrend": false,
-      "risk_atr": 1.429463553628618,
-      "risk_note": "距离参考触发点 0.57 ATR；近端阻力/支撑挡住2R=False；历史结构目标；非CMC代理仅观察",
-      "reference_entry": 82.519,
-      "reference_stop": 82.16842524875369,
-      "minor_obstacle": 82.961,
-      "intermediate_levels": [
-        82.961,
-        84.074,
-        84.247,
-        86.37,
-        88.451,
-        88.851
-      ],
-      "reference_tp1": 83.285,
-      "reference_tp2": 85.007,
-      "rr_tp1": 2.184983365963515,
-      "rr_tp2": 7.096917251328051,
-      "stop_pct": 0.4248412501924564,
-      "signal_candle_price": 82.454,
-      "entry_quote": {
-        "price": 82.519,
-        "bid": 82.504,
-        "ask": 82.534,
-        "utc": "2026-12-08T10:31:34.494006656+00:00",
-        "source": "OANDA WTICO_USD cfd proxy",
-        "delay_unknown": true
-      },
-      "setup_ready_at_candle": true,
-      "original_targets": [
-        83.285,
-        85.007
-      ],
-      "entry_issue": "距离触发点过远，勿追单"
-    },
-    {
-      "name": "Crude Oil West Texas - Cash",
-      "proxy_source": "OANDA WTICO_USD cfd proxy",
-      "mode": "Trend",
-      "timeframe": "1h",
-      "direction": "Sell",
-      "score": 8.0,
-      "reason": "趋势回调确认、方向及动量评分",
-      "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
-      "reference_candle_close_utc": "2026-12-08T10:00:00Z",
-      "reference_price": 82.51,
-      "proxy_only": true,
-      "setup_ready": false,
-      "trigger_price": 82.301,
-      "trigger_utc": "2026-12-08T09:00:00Z",
-      "atr": 0.48130022024852304,
-      "distance_atr": 0.0,
-      "distance_limit": 0.75,
-      "structure_ready": false,
-      "countertrend": false,
-      "risk_atr": 1.2495113045325663,
-      "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；历史结构目标；非CMC代理仅观察",
-      "reference_entry": 82.519,
-      "reference_stop": 83.12039006607455,
+      "risk_atr": 1.8135213235126069,
+      "risk_note": "距离参考触发点 0.20 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
+      "reference_entry": 82.04,
+      "reference_stop": 81.59665889873351,
       "minor_obstacle": null,
       "intermediate_levels": [
-        81.458
+        82.3499984741211,
+        83.37999725341797,
+        83.62999725341797,
+        84.48999786376953,
+        84.63999938964844,
+        87.58999633789062,
+        87.95999908447266,
+        91.41999816894531
       ],
-      "reference_tp1": 82.404,
-      "reference_tp2": 82.103,
-      "rr_tp1": 0.1912236441660056,
-      "rr_tp2": 0.6917307475917752,
-      "stop_pct": 0.728789813345464,
-      "signal_candle_price": 82.51,
+      "reference_tp1": 82.12999725341797,
+      "reference_tp2": 83.91000366210938,
+      "rr_tp1": 0.20299776664258357,
+      "rr_tp2": 4.217979467203262,
+      "stop_pct": 0.5403962716558967,
+      "signal_candle_price": 82.05000305175781,
       "entry_quote": {
-        "price": 82.519,
-        "bid": 82.504,
-        "ask": 82.534,
-        "utc": "2026-12-08T10:31:34.494006656+00:00",
-        "source": "OANDA WTICO_USD cfd proxy",
-        "delay_unknown": true
+        "price": 82.04,
+        "utc": "2026-12-08T10:36:11+00:00",
+        "source": "Yahoo Finance NYMEX WTI futures proxy",
+        "delay_unknown": true,
+        "age_seconds": 602.286554,
+        "delayed": true
       },
       "setup_ready_at_candle": false,
       "original_targets": [
-        82.404,
-        82.103
+        82.12999725341797,
+        83.91000366210938
       ],
-      "entry_issue": "最新价格未保持回踩确认；最新价格盈利空间不足"
+      "entry_issue": "报价时间距今10分钟，仅观察；最新价格盈利空间不足"
     },
     {
       "name": "Crude Oil West Texas - Cash",
-      "proxy_source": "OANDA WTICO_USD cfd proxy",
+      "proxy_source": "Yahoo Finance NYMEX WTI futures proxy",
       "mode": "Trend",
       "timeframe": "4h",
       "direction": "Sell",
@@ -1883,46 +1986,59 @@
       "reason": "趋势回调确认、方向及动量评分",
       "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
       "reference_candle_close_utc": "2026-12-08T08:00:00Z",
-      "reference_price": 82.785,
+      "reference_price": 82.20999908447266,
       "proxy_only": true,
       "setup_ready": false,
-      "trigger_price": 81.458,
+      "trigger_price": 80.80000305175781,
       "trigger_utc": "2026-12-08T04:00:00Z",
-      "atr": 1.2387715657014424,
+      "atr": 1.2499471343813828,
       "distance_atr": 0.0,
       "distance_limit": 0.75,
       "structure_ready": false,
       "countertrend": false,
-      "risk_atr": 2.703187223880374,
-      "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；历史结构目标；非CMC代理仅观察",
-      "reference_entry": 82.519,
-      "reference_stop": 85.86763146971043,
+      "risk_atr": 2.55609590420575,
+      "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
+      "reference_entry": 82.04,
+      "reference_stop": 85.23498475066597,
       "minor_obstacle": null,
       "intermediate_levels": [],
-      "reference_tp1": 82.404,
-      "reference_tp2": 80.342,
-      "rr_tp1": 0.03434238764110813,
-      "rr_tp2": 0.6501163295190149,
-      "stop_pct": 4.058012663399249,
-      "signal_candle_price": 82.785,
+      "reference_tp1": 81.66000366210938,
+      "reference_tp2": 81.19999694824219,
+      "rr_tp1": 0.11893525870864464,
+      "rr_tp2": 0.2629130081396249,
+      "stop_pct": 3.894423148057004,
+      "signal_candle_price": 82.20999908447266,
       "entry_quote": {
-        "price": 82.519,
-        "bid": 82.504,
-        "ask": 82.534,
-        "utc": "2026-12-08T10:31:34.494006656+00:00",
-        "source": "OANDA WTICO_USD cfd proxy",
-        "delay_unknown": true
+        "price": 82.04,
+        "utc": "2026-12-08T10:36:11+00:00",
+        "source": "Yahoo Finance NYMEX WTI futures proxy",
+        "delay_unknown": true,
+        "age_seconds": 602.286554,
+        "delayed": true
       },
       "setup_ready_at_candle": false,
       "original_targets": [
-        82.613,
-        82.103
+        81.66000366210938,
+        81.19999694824219
       ],
-      "entry_issue": "最新价格未保持回踩确认；最新价格盈利空间不足"
+      "entry_issue": "报价时间距今10分钟，仅观察；最新价格未保持回踩确认；最新价格盈利空间不足"
     }
   ],
   "research_setups": [],
-  "boll_alerts": [],
+  "boll_alerts": [
+    {
+      "name": "Germany 40 - Cash",
+      "timeframe": "15m",
+      "direction": "Buy",
+      "reference_price": 25809.8,
+      "reference_candle_close_utc": "2026-12-08T10:45:00Z",
+      "trigger_low": 25798.3,
+      "trigger_high": 25827.3,
+      "score": 5,
+      "reason": "第一根整根出轨；等待下一根收盘反转",
+      "proxy_source": "OANDA DE30_EUR cfd proxy"
+    }
+  ],
   "active_boll": {
     "Bitcoin (USD)|Buy|1d|2026-12-06T00:00:00Z": {
       "name": "Bitcoin (USD)",
@@ -1937,13 +2053,13 @@
       "proxy_source": "Coinbase BTC-USD spot",
       "status": "反转已确认",
       "data_unverified": false,
-      "distance_to_invalidation_pct": 14.113396683412283,
+      "distance_to_invalidation_pct": 13.690047170449764,
       "distance_quote": {
-        "price": 47516.91,
-        "utc": "2026-12-08T10:31:14.604095015+00:00",
+        "price": 47283.84,
+        "utc": "2026-12-08T10:45:54.749561790+00:00",
         "source": "Coinbase BTC-USD spot",
         "delay_unknown": true,
-        "age_seconds": 1.161631,
+        "age_seconds": 0.543795,
         "delayed": false
       },
       "tp1": 60001.81923076923,
@@ -1952,35 +2068,15 @@
     }
   },
   "ended_boll": [],
-  "double_alerts": [
-    {
-      "name": "Gold - Cash",
-      "timeframe": "15m",
-      "direction": "Sell",
-      "first_price": 3819.0,
-      "second_price": 3809.199951171875,
-      "first_utc": "2026-12-08T02:15:00Z",
-      "second_utc": "2026-12-08T10:15:00Z",
-      "difference_pct": 0.2566129570077245,
-      "neckline": 3791.39990234375,
-      "first_volume_ratio": 2.077155228972576,
-      "second_volume_ratio": 1.3271931149026122,
-      "first_volume_utc": "2026-12-08T02:15:00Z",
-      "breakout_volume_confirmed": false,
-      "second_shrinking": true,
-      "score": 4,
-      "stage": "疑似第二顶底",
-      "proxy_source": "Yahoo Finance COMEX gold futures proxy"
-    }
-  ],
+  "double_alerts": [],
   "conflicts": [],
   "risk_context": {
     "VIX": {
-      "close": 22.219999313354492,
-      "ema20": 22.671294862972562,
-      "ema50": 22.69337668229004,
-      "rsi14": 38.91634645813619,
-      "atr14": 0.28447223560702645,
+      "close": 22.360000610351562,
+      "ema20": 22.698415154753825,
+      "ema50": 22.70489537407785,
+      "rsi14": 41.62793691940876,
+      "atr14": 0.29452297030214963,
       "support20": 21.8700008392334,
       "resistance20": 24.06999969482422,
       "bars": 218
@@ -1988,13 +2084,6 @@
     "error": null
   },
   "invalid_boll_keys": [
-    "Bitcoin (USD)|Buy|4h|2026-12-03T16:00:00Z",
-    "Ethereum (USD)|Buy|4h|2026-12-05T04:00:00Z",
-    "Gold - Cash|Buy|1d|2026-11-21T05:00:00Z",
-    "Gold - Cash|Sell|4h|2026-12-03T16:00:00Z|OANDA XAU_USD cfd proxy",
-    "NZD/USD|Buy|4h|2026-11-23T20:00:00Z",
-    "Silver - Cash|Buy|1d|2026-11-21T05:00:00Z",
-    "Silver - Cash|Buy|1d|2026-11-25T05:00:00Z",
     "Bitcoin (USD)|Buy|4h|2026-12-03T16:00:00Z",
     "Ethereum (USD)|Buy|4h|2026-12-05T04:00:00Z",
     "Gold - Cash|Buy|1d|2026-11-21T05:00:00Z",
@@ -2180,6 +2269,7 @@
       "Ethereum (USD)|Sell|1h|2026-11-27T04:00:00Z",
       "Germany 40 - Cash|Buy|15m|2026-11-24T16:15:00Z",
       "Germany 40 - Cash|Buy|15m|2026-12-08T10:15:00Z",
+      "Germany 40 - Cash|Buy|15m|2026-12-08T10:45:00Z",
       "Germany 40 - Cash|Buy|1h|2026-11-25T13:00:00Z",
       "Germany 40 - Cash|Buy|1h|2026-11-25T15:00:00Z",
       "Germany 40 - Cash|Buy|1h|2026-11-25T17:00:00Z",
@@ -2374,13 +2464,13 @@
         "proxy_source": "Coinbase BTC-USD spot",
         "status": "反转已确认",
         "data_unverified": false,
-        "distance_to_invalidation_pct": 14.113396683412283,
+        "distance_to_invalidation_pct": 13.690047170449764,
         "distance_quote": {
-          "price": 47516.91,
-          "utc": "2026-12-08T10:31:14.604095015+00:00",
+          "price": 47283.84,
+          "utc": "2026-12-08T10:45:54.749561790+00:00",
           "source": "Coinbase BTC-USD spot",
           "delay_unknown": true,
-          "age_seconds": 1.161631,
+          "age_seconds": 0.543795,
           "delayed": false
         },
         "tp1": 60001.81923076923,
