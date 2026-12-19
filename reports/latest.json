@@ -1,5 +1,5 @@
 {
-  "scan_utc": "2026-12-19T17:15:52.544272Z",
+  "scan_utc": "2026-12-19T17:31:22.534352Z",
   "timezone": "UTC",
   "type": "public_proxy_research_only",
   "version": "V5.9.5",
@@ -713,31 +713,39 @@
       "proxy_source": "Coinbase BTC-USD spot",
       "currency": "USD",
       "timeframes": {
-        "15m": false,
+        "15m": true,
         "1h": true,
         "1d": true,
         "4h": true
       },
       "candle_close_utc": {
+        "15m": "2026-12-19T17:30:00Z",
         "1h": "2026-12-19T17:00:00Z",
         "1d": "2026-12-19T00:00:00Z",
         "4h": "2026-12-19T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-19T17:00:00Z",
-      "errors": {
-        "15m": "Coinbase: HTTP 503",
-        "1h": "HTTP 503"
-      },
+      "last_complete_candle_utc": "2026-12-19T17:30:00Z",
+      "errors": {},
       "metrics": {
+        "15m": {
+          "close": 47215.04,
+          "ema20": 47214.959638693086,
+          "ema50": 47036.37946989137,
+          "rsi14": 52.12704900562479,
+          "atr14": 98.72252819642226,
+          "support20": 47001.4,
+          "resistance20": 47433.3,
+          "bars": 600
+        },
         "1h": {
           "close": 47159.99,
-          "ema20": 46773.88842848373,
-          "ema50": 46078.75224403064,
-          "rsi14": 65.56194716584065,
-          "atr14": 368.6118949653942,
+          "ema20": 46773.888429080645,
+          "ema50": 46079.0373621023,
+          "rsi14": 65.5619358992694,
+          "atr14": 368.6119062692932,
           "support20": 45412.0,
           "resistance20": 47437.54,
-          "bars": 200
+          "bars": 600
         },
         "1d": {
           "close": 45696.65,
@@ -749,53 +757,112 @@
           "resistance20": 61437.66,
           "bars": 600
         },
-        "4h": null
+        "4h": {
+          "close": 47214.17,
+          "ema20": 45847.46129157676,
+          "ema50": 46285.88076745646,
+          "rsi14": 62.03875221701507,
+          "atr14": 1006.5142742458899,
+          "support20": 42450.0,
+          "resistance20": 47437.54,
+          "bars": 149
+        }
       },
-      "watch": null,
+      "watch": {
+        "mode": "Trend",
+        "timeframe": "15m",
+        "direction": "Buy",
+        "score": 8.0,
+        "reason": "趋势回调确认、方向及动量评分",
+        "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
+        "reference_candle_close_utc": "2026-12-19T17:30:00Z",
+        "reference_price": 47215.04,
+        "proxy_only": true,
+        "setup_ready": false,
+        "trigger_price": 47215.04,
+        "trigger_utc": "2026-12-19T17:15:00Z",
+        "atr": 98.72252819642226,
+        "distance_atr": 0.0,
+        "distance_limit": 0.75,
+        "structure_ready": false,
+        "countertrend": false,
+        "risk_atr": 0.30000000000000837,
+        "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=False；历史结构目标",
+        "reference_entry": null,
+        "reference_stop": 47185.42324154107,
+        "minor_obstacle": 47240.18,
+        "intermediate_levels": [
+          47240.18,
+          47379.2,
+          47433.3,
+          48148.0,
+          48291.21
+        ],
+        "reference_tp1": 48720.72,
+        "reference_tp2": 51134.41,
+        "rr_tp1": 0.0,
+        "rr_tp2": 0.0,
+        "stop_pct": 0.06272738190823836,
+        "proxy_source": "Coinbase BTC-USD spot",
+        "name": "Bitcoin (USD)",
+        "signal_candle_price": 47215.04,
+        "entry_quote": null,
+        "setup_ready_at_candle": false,
+        "entry_issue": "最新报价未核实"
+      },
       "source_attempts": {},
       "timeframe_sources": {
+        "15m": "Coinbase BTC-USD spot",
         "1h": "Coinbase BTC-USD spot",
         "1d": "Coinbase BTC-USD spot",
         "4h": "Coinbase BTC-USD spot"
       },
       "session_status": {
-        "15m": "获取失败或无数据",
+        "15m": "可用",
         "1h": "可用",
         "4h": "可用",
         "1d": "可用"
       },
-      "screen_reason": "无8分候选或数据不足"
+      "screen_reason": "有候选"
     },
     {
       "name": "Ethereum (USD)",
       "proxy_source": "Coinbase ETH-USD spot",
       "currency": "USD",
       "timeframes": {
-        "15m": false,
+        "15m": true,
         "1h": true,
         "1d": true,
         "4h": true
       },
       "candle_close_utc": {
+        "15m": "2026-12-19T17:30:00Z",
         "1h": "2026-12-19T17:00:00Z",
         "1d": "2026-12-19T00:00:00Z",
         "4h": "2026-12-19T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-19T17:00:00Z",
-      "errors": {
-        "15m": "Coinbase: HTTP 503",
-        "1h": "HTTP 503"
-      },
+      "last_complete_candle_utc": "2026-12-19T17:30:00Z",
+      "errors": {},
       "metrics": {
+        "15m": {
+          "close": 1562.4,
+          "ema20": 1562.522831542435,
+          "ema50": 1558.1875667819418,
+          "rsi14": 50.03921140677073,
+          "atr14": 3.9061185554607833,
+          "support20": 1552.19,
+          "resistance20": 1567.23,
+          "bars": 600
+        },
         "1h": {
           "close": 1561.14,
-          "ema20": 1547.1727729838751,
-          "ema50": 1505.6497513460085,
-          "rsi14": 65.914792518371,
-          "atr14": 15.882210010644915,
+          "ema20": 1547.1727729844367,
+          "ema50": 1505.651831312305,
+          "rsi14": 65.91476896828337,
+          "atr14": 15.882209220335538,
           "support20": 1489.2,
           "resistance20": 1588.6,
-          "bars": 200
+          "bars": 600
         },
         "1d": {
           "close": 1514.88,
@@ -807,22 +874,89 @@
           "resistance20": 1724.45,
           "bars": 600
         },
-        "4h": null
+        "4h": {
+          "close": 1562.39,
+          "ema20": 1482.250884371352,
+          "ema50": 1459.923239167742,
+          "rsi14": 67.61530211053329,
+          "atr14": 38.803290316174746,
+          "support20": 1302.68,
+          "resistance20": 1588.6,
+          "bars": 149
+        }
       },
-      "watch": null,
+      "watch": {
+        "mode": "Double Bottom/Top Reversal",
+        "timeframe": "15m",
+        "direction": "Sell",
+        "score": 8.0,
+        "reason": "第一顶底放量3.22倍；颈线 1555.44；突破放量=False",
+        "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
+        "reference_candle_close_utc": "2026-12-19T17:30:00Z",
+        "reference_price": 1562.4,
+        "proxy_only": true,
+        "setup_ready": false,
+        "trigger_price": 1555.44,
+        "trigger_utc": "2026-12-19T13:45:00Z",
+        "atr": 3.9061185554607833,
+        "distance_atr": -1.7818199578888623,
+        "distance_limit": 1.0,
+        "structure_ready": false,
+        "countertrend": false,
+        "risk_atr": 1.347075233874327,
+        "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
+        "reference_entry": null,
+        "reference_stop": 1567.6618355666383,
+        "minor_obstacle": 1560.37,
+        "intermediate_levels": [
+          1560.37,
+          1558.82
+        ],
+        "reference_tp1": 1556.55,
+        "reference_tp2": 1552.19,
+        "rr_tp1": 0.0,
+        "rr_tp2": 0.0,
+        "stop_pct": 0.33677903012277155,
+        "double_pattern": {
+          "name": "Ethereum (USD)",
+          "timeframe": "15m",
+          "direction": "Sell",
+          "first_price": 1565.62,
+          "second_price": 1566.49,
+          "first_utc": "2026-12-19T13:15:00Z",
+          "second_utc": "2026-12-19T15:45:00Z",
+          "difference_pct": 0.05556903974145184,
+          "neckline": 1555.44,
+          "first_volume_ratio": 3.2166668190574055,
+          "second_volume_ratio": 1.5438606616196349,
+          "first_volume_utc": "2026-12-19T13:00:00Z",
+          "breakout_volume_confirmed": false,
+          "second_shrinking": true,
+          "score": 8.0,
+          "stage": "结构确认",
+          "proxy_source": "Coinbase ETH-USD spot"
+        },
+        "proxy_source": "Coinbase ETH-USD spot",
+        "name": "Ethereum (USD)",
+        "signal_candle_price": 1562.4,
+        "entry_quote": null,
+        "setup_ready_at_candle": false,
+        "entry_issue": "最新报价未核实"
+      },
       "source_attempts": {},
       "timeframe_sources": {
+        "15m": "Coinbase ETH-USD spot",
         "1h": "Coinbase ETH-USD spot",
         "1d": "Coinbase ETH-USD spot",
         "4h": "Coinbase ETH-USD spot"
       },
       "session_status": {
-        "15m": "获取失败或无数据",
+        "15m": "可用",
         "1h": "可用",
         "4h": "可用",
         "1d": "可用"
       },
-      "screen_reason": "无8分候选或数据不足"
+      "screen_reason": "有候选"
     },
     {
       "name": "Hong Kong 50 - Cash",
@@ -837,10 +971,10 @@
       "candle_close_utc": {
         "15m": "2026-12-18T19:00:00Z",
         "1h": "2026-12-18T19:00:00Z",
-        "1d": "2026-12-19T00:00:00Z",
+        "1d": "2026-12-19T01:30:00Z",
         "4h": "2026-12-18T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-19T00:00:00Z",
+      "last_complete_candle_utc": "2026-12-19T01:30:00Z",
       "errors": {},
       "metrics": {
         "15m": {
@@ -864,14 +998,14 @@
           "bars": 500
         },
         "1d": {
-          "close": 22105.7,
-          "ema20": 22400.525745290448,
-          "ema50": 23049.407655877956,
-          "rsi14": 40.15499045003608,
-          "atr14": 386.21797134103696,
-          "support20": 21686.4,
-          "resistance20": 22933.0,
-          "bars": 500
+          "close": 22.192399978637695,
+          "ema20": 22.622480190986508,
+          "ema50": 23.33447857806862,
+          "rsi14": 36.92427916315121,
+          "atr14": 0.34599443413824066,
+          "support20": 21.8799991607666,
+          "resistance20": 23.079999923706055,
+          "bars": 128
         },
         "4h": null
       },
@@ -944,16 +1078,28 @@
           "volume_available": false
         },
         "1d HK33_HKD": {
+          "error": "OANDA HTTP 520",
+          "status": "获取失败或无数据",
+          "bars": 0,
+          "volume_available": false
+        },
+        "1d unconfigured": {
+          "error": "Twelve Data key or instrument not configured",
+          "status": "获取失败或无数据",
+          "bars": 0,
+          "volume_available": false
+        },
+        "1d 2800.HK": {
           "error": null,
           "status": "可用",
-          "bars": 500,
-          "volume_available": false
+          "bars": 128,
+          "volume_available": true
         }
       },
       "timeframe_sources": {
         "15m": "OANDA HK33_HKD cfd proxy",
         "1h": "OANDA HK33_HKD cfd proxy",
-        "1d": "OANDA HK33_HKD cfd proxy",
+        "1d": "Yahoo Finance 2800.HK etf proxy",
         "4h": "OANDA HK33_HKD cfd proxy"
       },
       "session_status": {
@@ -1281,7 +1427,146 @@
       "screen_reason": "无8分候选或数据不足"
     }
   ],
-  "watch_candidates": [],
+  "watch_candidates": [
+    {
+      "name": "Bitcoin (USD)",
+      "proxy_source": "Coinbase BTC-USD spot",
+      "mode": "Trend",
+      "timeframe": "15m",
+      "direction": "Buy",
+      "score": 8.0,
+      "reason": "趋势回调确认、方向及动量评分",
+      "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
+      "reference_candle_close_utc": "2026-12-19T17:30:00Z",
+      "reference_price": 47215.04,
+      "proxy_only": true,
+      "setup_ready": false,
+      "trigger_price": 47215.04,
+      "trigger_utc": "2026-12-19T17:15:00Z",
+      "atr": 98.72252819642226,
+      "distance_atr": 0.0,
+      "distance_limit": 0.75,
+      "structure_ready": false,
+      "countertrend": false,
+      "risk_atr": 0.30000000000000837,
+      "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=False；历史结构目标",
+      "reference_entry": null,
+      "reference_stop": 47185.42324154107,
+      "minor_obstacle": 47240.18,
+      "intermediate_levels": [
+        47240.18,
+        47379.2,
+        47433.3,
+        48148.0,
+        48291.21
+      ],
+      "reference_tp1": 48720.72,
+      "reference_tp2": 51134.41,
+      "rr_tp1": 0.0,
+      "rr_tp2": 0.0,
+      "stop_pct": 0.06272738190823836,
+      "signal_candle_price": 47215.04,
+      "entry_quote": null,
+      "setup_ready_at_candle": false,
+      "entry_issue": "最新报价未核实"
+    },
+    {
+      "name": "Ethereum (USD)",
+      "proxy_source": "Coinbase ETH-USD spot",
+      "mode": "Double Bottom/Top Reversal",
+      "timeframe": "15m",
+      "direction": "Sell",
+      "score": 8.0,
+      "reason": "第一顶底放量3.22倍；颈线 1555.44；突破放量=False",
+      "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
+      "reference_candle_close_utc": "2026-12-19T17:30:00Z",
+      "reference_price": 1562.4,
+      "proxy_only": true,
+      "setup_ready": false,
+      "trigger_price": 1555.44,
+      "trigger_utc": "2026-12-19T13:45:00Z",
+      "atr": 3.9061185554607833,
+      "distance_atr": -1.7818199578888623,
+      "distance_limit": 1.0,
+      "structure_ready": false,
+      "countertrend": false,
+      "risk_atr": 1.347075233874327,
+      "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
+      "reference_entry": null,
+      "reference_stop": 1567.6618355666383,
+      "minor_obstacle": 1560.37,
+      "intermediate_levels": [
+        1560.37,
+        1558.82
+      ],
+      "reference_tp1": 1556.55,
+      "reference_tp2": 1552.19,
+      "rr_tp1": 0.0,
+      "rr_tp2": 0.0,
+      "stop_pct": 0.33677903012277155,
+      "double_pattern": {
+        "name": "Ethereum (USD)",
+        "timeframe": "15m",
+        "direction": "Sell",
+        "first_price": 1565.62,
+        "second_price": 1566.49,
+        "first_utc": "2026-12-19T13:15:00Z",
+        "second_utc": "2026-12-19T15:45:00Z",
+        "difference_pct": 0.05556903974145184,
+        "neckline": 1555.44,
+        "first_volume_ratio": 3.2166668190574055,
+        "second_volume_ratio": 1.5438606616196349,
+        "first_volume_utc": "2026-12-19T13:00:00Z",
+        "breakout_volume_confirmed": false,
+        "second_shrinking": true,
+        "score": 8.0,
+        "stage": "结构确认",
+        "proxy_source": "Coinbase ETH-USD spot"
+      },
+      "signal_candle_price": 1562.4,
+      "entry_quote": null,
+      "setup_ready_at_candle": false,
+      "entry_issue": "最新报价未核实"
+    },
+    {
+      "name": "Ethereum (USD)",
+      "proxy_source": "Coinbase ETH-USD spot",
+      "mode": "Trend",
+      "timeframe": "1h",
+      "direction": "Buy",
+      "score": 8.0,
+      "reason": "趋势回调确认、方向及动量评分",
+      "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
+      "reference_candle_close_utc": "2026-12-19T17:00:00Z",
+      "reference_price": 1561.14,
+      "proxy_only": true,
+      "setup_ready": false,
+      "trigger_price": 1566.49,
+      "trigger_utc": "2026-12-19T16:00:00Z",
+      "atr": 15.882209220335538,
+      "distance_atr": -0.33685490008214874,
+      "distance_limit": 0.75,
+      "structure_ready": false,
+      "countertrend": false,
+      "risk_atr": 0.8635236178944461,
+      "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=False；历史结构目标",
+      "reference_entry": null,
+      "reference_stop": 1547.4253372338994,
+      "minor_obstacle": 1572.87,
+      "intermediate_levels": [
+        1572.87
+      ],
+      "reference_tp1": 1588.6,
+      "reference_tp2": 1663.07,
+      "rr_tp1": 0.0,
+      "rr_tp2": 0.0,
+      "stop_pct": 0.8785030660991757,
+      "signal_candle_price": 1561.14,
+      "entry_quote": null,
+      "setup_ready_at_candle": false,
+      "entry_issue": "最新报价未核实"
+    }
+  ],
   "research_setups": [],
   "boll_alerts": [],
   "active_boll": {
@@ -1306,7 +1591,27 @@
     }
   },
   "ended_boll": [],
-  "double_alerts": [],
+  "double_alerts": [
+    {
+      "name": "Ethereum (USD)",
+      "timeframe": "15m",
+      "direction": "Sell",
+      "first_price": 1565.62,
+      "second_price": 1566.49,
+      "first_utc": "2026-12-19T13:15:00Z",
+      "second_utc": "2026-12-19T15:45:00Z",
+      "difference_pct": 0.05556903974145184,
+      "neckline": 1555.44,
+      "first_volume_ratio": 3.2166668190574055,
+      "second_volume_ratio": 1.5438606616196349,
+      "first_volume_utc": "2026-12-19T13:00:00Z",
+      "breakout_volume_confirmed": false,
+      "second_shrinking": true,
+      "score": 8.0,
+      "stage": "结构确认",
+      "proxy_source": "Coinbase ETH-USD spot"
+    }
+  ],
   "conflicts": [],
   "risk_context": {
     "VIX": {
@@ -1322,6 +1627,22 @@
     "error": null
   },
   "invalid_boll_keys": [
+    "Bitcoin (USD)|Buy|4h|2026-12-03T16:00:00Z",
+    "Crude Oil West Texas - Cash|Buy|1d|2026-12-14T00:00:00Z|OANDA WTICO_USD cfd proxy",
+    "Crude Oil West Texas - Cash|Buy|4h|2026-12-11T12:00:00Z",
+    "Crude Oil West Texas - Cash|Buy|4h|2026-12-11T12:00:00Z|OANDA WTICO_USD cfd proxy",
+    "Crude Oil West Texas - Cash|Buy|4h|2026-12-11T20:00:00Z",
+    "Crude Oil West Texas - Cash|Buy|4h|2026-12-11T20:00:00Z|OANDA WTICO_USD cfd proxy",
+    "Ethereum (USD)|Buy|4h|2026-12-05T04:00:00Z",
+    "Ethereum (USD)|Buy|4h|2026-12-15T04:00:00Z",
+    "Germany 40 - Cash|Buy|4h|2026-12-11T04:00:00Z|OANDA DE30_EUR cfd proxy",
+    "Gold - Cash|Buy|1d|2026-11-21T05:00:00Z",
+    "Gold - Cash|Sell|4h|2026-12-03T16:00:00Z|OANDA XAU_USD cfd proxy",
+    "NZD/USD|Buy|4h|2026-11-23T20:00:00Z",
+    "Silver - Cash|Buy|1d|2026-11-21T05:00:00Z",
+    "Silver - Cash|Buy|1d|2026-11-25T05:00:00Z",
+    "US NDAQ 100 - Cash|Buy|4h|2026-12-11T04:00:00Z|Yahoo Finance NQ=F futures proxy",
+    "US NDAQ 100 - Cash|Sell|4h|2026-12-17T20:00:00Z|Yahoo Finance NQ=F futures proxy",
     "Bitcoin (USD)|Buy|4h|2026-12-03T16:00:00Z",
     "Crude Oil West Texas - Cash|Buy|1d|2026-12-14T00:00:00Z|OANDA WTICO_USD cfd proxy",
     "Crude Oil West Texas - Cash|Buy|4h|2026-12-11T12:00:00Z",
@@ -2014,9 +2335,7 @@
       "USD/JPY|Sell|15m|2026-11-23T09:00:00Z",
       "USD/JPY|Sell|15m|2026-11-24T06:00:00Z"
     ],
-    "issue_keys": [
-      "缺少15m:Bitcoin (USD),Ethereum (USD)"
-    ],
+    "issue_keys": [],
     "active_boll": {
       "Bitcoin (USD)|Buy|1d|2026-12-06T00:00:00Z": {
         "name": "Bitcoin (USD)",
@@ -2254,7 +2573,8 @@
       "Bitcoin (USD)|15m|Buy|Coinbase BTC-USD spot|2026-12-17T23:45:00Z": "疑似第二顶底|False",
       "Ethereum (USD)|1h|Sell|Coinbase ETH-USD spot|2026-12-17T15:00:00Z": "疑似第二顶底|False",
       "Ethereum (USD)|1h|Sell|Coinbase ETH-USD spot|2026-12-17T18:00:00Z": "疑似第二顶底|False",
-      "Bitcoin (USD)|15m|Sell|Coinbase BTC-USD spot|2026-12-19T01:45:00Z": "疑似第二顶底|False"
+      "Bitcoin (USD)|15m|Sell|Coinbase BTC-USD spot|2026-12-19T01:45:00Z": "疑似第二顶底|False",
+      "Ethereum (USD)|15m|Sell|Coinbase ETH-USD spot|2026-12-19T13:15:00Z": "结构确认|False"
     },
     "invalid_boll_keys": [
       "Bitcoin (USD)|Buy|4h|2026-12-03T16:00:00Z",
