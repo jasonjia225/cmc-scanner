@@ -1,5 +1,5 @@
 {
-  "scan_utc": "2026-12-20T16:45:50.097501Z",
+  "scan_utc": "2026-12-20T17:01:19.496117Z",
   "timezone": "UTC",
   "type": "public_proxy_research_only",
   "version": "V5.9.5",
@@ -593,11 +593,11 @@
           "bars": 1466
         },
         "1d": {
-          "close": 27370.6796875,
-          "ema20": 26862.89451684538,
-          "ema50": 27689.1570526305,
-          "rsi14": 52.54275946921453,
-          "atr14": 825.826100826884,
+          "close": 28118.25,
+          "ema20": 26934.09168946443,
+          "ema50": 27718.473535473637,
+          "rsi14": 57.44016383908466,
+          "atr14": 860.7725293983126,
           "support20": 24976.5,
           "resistance20": 27838.0,
           "bars": 127
@@ -719,30 +719,30 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-20T16:45:00Z",
-        "1h": "2026-12-20T16:00:00Z",
+        "15m": "2026-12-20T17:00:00Z",
+        "1h": "2026-12-20T17:00:00Z",
         "1d": "2026-12-20T00:00:00Z",
         "4h": "2026-12-20T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-20T16:45:00Z",
+      "last_complete_candle_utc": "2026-12-20T17:00:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 46529.46,
-          "ema20": 46482.40402863914,
-          "ema50": 46545.76183536559,
-          "rsi14": 51.20420349091125,
-          "atr14": 229.9358516050481,
+          "close": 46723.19,
+          "ema20": 46505.3360259116,
+          "ema50": 46552.71980260589,
+          "rsi14": 57.24471848354815,
+          "atr14": 236.57400506183006,
           "support20": 45900.0,
           "resistance20": 47383.04,
           "bars": 600
         },
         "1h": {
-          "close": 46346.72,
-          "ema20": 46583.47055676256,
-          "ema50": 46412.177831761124,
-          "rsi14": 45.32373039993992,
-          "atr14": 375.81927373791757,
+          "close": 46723.19,
+          "ema20": 46596.77717040422,
+          "ema50": 46424.37438741565,
+          "rsi14": 52.385004033511684,
+          "atr14": 385.1943256137806,
           "support20": 45900.0,
           "resistance20": 47383.04,
           "bars": 600
@@ -759,47 +759,48 @@
         },
         "4h": {
           "close": 46346.72,
-          "ema20": 46181.428624286746,
-          "ema50": 46355.33965141625,
-          "rsi14": 52.66525393335907,
-          "atr14": 912.2494521189067,
+          "ema20": 46181.42881694157,
+          "ema50": 46356.8270520835,
+          "rsi14": 52.6646396702913,
+          "atr14": 912.2246725817636,
           "support20": 43773.67,
           "resistance20": 47437.54,
-          "bars": 150
+          "bars": 149
         }
       },
       "watch": {
         "mode": "Double Bottom/Top Reversal",
         "timeframe": "1h",
         "direction": "Sell",
-        "score": 9.0,
+        "score": 8.5,
         "reason": "第一顶底放量2.11倍；颈线 46112.28；突破放量=False",
         "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
-        "reference_candle_close_utc": "2026-12-20T16:00:00Z",
-        "reference_price": 46346.72,
+        "reference_candle_close_utc": "2026-12-20T17:00:00Z",
+        "reference_price": 46723.19,
         "proxy_only": true,
         "setup_ready": false,
         "trigger_price": 46112.28,
         "trigger_utc": "2026-12-20T04:00:00Z",
-        "atr": 375.81927373791757,
+        "atr": 385.1943256137806,
         "distance_atr": 0.0,
         "distance_limit": 1.0,
         "structure_ready": false,
         "countertrend": true,
-        "risk_atr": 2.5857263052428046,
+        "risk_atr": 1.879047144660835,
         "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；逆向反弹或回调尚未结束；历史结构目标",
-        "reference_entry": 46524.02,
-        "reference_stop": 47495.78578212138,
-        "minor_obstacle": null,
+        "reference_entry": 46774.8,
+        "reference_stop": 47498.59829768413,
+        "minor_obstacle": 46644.4,
         "intermediate_levels": [
+          46644.4,
           44753.37,
           44257.34
         ],
         "reference_tp1": 46213.31,
         "reference_tp2": 45617.02,
-        "rr_tp1": 0.3197375393499804,
-        "rr_tp2": 0.9333524771987803,
-        "stop_pct": 2.0887399285817945,
+        "rr_tp1": 0.775754794942945,
+        "rr_tp2": 1.5995892829596952,
+        "stop_pct": 1.5474107803435404,
         "double_pattern": {
           "name": "Bitcoin (USD)",
           "timeframe": "1h",
@@ -815,19 +816,19 @@
           "first_volume_utc": "2026-12-19T02:00:00Z",
           "breakout_volume_confirmed": false,
           "second_shrinking": true,
-          "score": 9.0,
+          "score": 8.5,
           "stage": "结构确认",
           "proxy_source": "Coinbase BTC-USD spot"
         },
         "proxy_source": "Coinbase BTC-USD spot",
         "name": "Bitcoin (USD)",
-        "signal_candle_price": 46346.72,
+        "signal_candle_price": 46723.19,
         "entry_quote": {
-          "price": 46524.02,
-          "utc": "2026-12-20T16:45:58.209733954+00:00",
+          "price": 46774.8,
+          "utc": "2026-12-20T17:01:25.148105941+00:00",
           "source": "Coinbase BTC-USD spot",
           "delay_unknown": true,
-          "age_seconds": 1.6793719999999999,
+          "age_seconds": 1.121627,
           "delayed": false
         },
         "setup_ready_at_candle": false,
@@ -835,7 +836,8 @@
           46213.31,
           45617.02
         ],
-        "entry_issue": "最新价格未保持突破确认；最新价格盈利空间不足"
+        "entry_issue": "最新价格未保持突破确认；最新价格盈利空间不足",
+        "conflict": true
       },
       "source_attempts": {},
       "timeframe_sources": {
@@ -863,30 +865,30 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-20T16:45:00Z",
-        "1h": "2026-12-20T16:00:00Z",
+        "15m": "2026-12-20T17:00:00Z",
+        "1h": "2026-12-20T17:00:00Z",
         "1d": "2026-12-20T00:00:00Z",
         "4h": "2026-12-20T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-20T16:45:00Z",
+      "last_complete_candle_utc": "2026-12-20T17:00:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 1539.88,
-          "ema20": 1540.8869803872299,
-          "ema50": 1545.8914499312789,
-          "rsi14": 47.13157834932367,
-          "atr14": 8.964303959429529,
+          "close": 1542.37,
+          "ema20": 1541.028220350351,
+          "ema50": 1545.753353855464,
+          "rsi14": 49.73684321824172,
+          "atr14": 9.055425105184563,
           "support20": 1516.0,
           "resistance20": 1582.1,
           "bars": 600
         },
         "1h": {
-          "close": 1532.72,
-          "ema20": 1547.4191902313428,
-          "ema50": 1531.861505831825,
-          "rsi14": 42.827182648512554,
-          "atr14": 15.149137694026154,
+          "close": 1542.37,
+          "ema20": 1546.938314971215,
+          "ema50": 1532.2736036436042,
+          "rsi14": 48.21801494741282,
+          "atr14": 15.36205643016715,
           "support20": 1516.0,
           "resistance20": 1582.1,
           "bars": 600
@@ -903,13 +905,13 @@
         },
         "4h": {
           "close": 1532.72,
-          "ema20": 1511.5245324082923,
-          "ema50": 1478.6474784684601,
-          "rsi14": 57.64824302043986,
-          "atr14": 36.327919004960336,
+          "ema20": 1511.524535072785,
+          "ema50": 1478.6680498082142,
+          "rsi14": 57.64811881234347,
+          "atr14": 36.32709415733672,
           "support20": 1391.17,
           "resistance20": 1588.6,
-          "bars": 150
+          "bars": 149
         }
       },
       "watch": null,
@@ -1392,34 +1394,35 @@
       "mode": "Double Bottom/Top Reversal",
       "timeframe": "1h",
       "direction": "Sell",
-      "score": 9.0,
+      "score": 8.5,
       "reason": "第一顶底放量2.11倍；颈线 46112.28；突破放量=False",
       "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
-      "reference_candle_close_utc": "2026-12-20T16:00:00Z",
-      "reference_price": 46346.72,
+      "reference_candle_close_utc": "2026-12-20T17:00:00Z",
+      "reference_price": 46723.19,
       "proxy_only": true,
       "setup_ready": false,
       "trigger_price": 46112.28,
       "trigger_utc": "2026-12-20T04:00:00Z",
-      "atr": 375.81927373791757,
+      "atr": 385.1943256137806,
       "distance_atr": 0.0,
       "distance_limit": 1.0,
       "structure_ready": false,
       "countertrend": true,
-      "risk_atr": 2.5857263052428046,
+      "risk_atr": 1.879047144660835,
       "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；逆向反弹或回调尚未结束；历史结构目标",
-      "reference_entry": 46524.02,
-      "reference_stop": 47495.78578212138,
-      "minor_obstacle": null,
+      "reference_entry": 46774.8,
+      "reference_stop": 47498.59829768413,
+      "minor_obstacle": 46644.4,
       "intermediate_levels": [
+        46644.4,
         44753.37,
         44257.34
       ],
       "reference_tp1": 46213.31,
       "reference_tp2": 45617.02,
-      "rr_tp1": 0.3197375393499804,
-      "rr_tp2": 0.9333524771987803,
-      "stop_pct": 2.0887399285817945,
+      "rr_tp1": 0.775754794942945,
+      "rr_tp2": 1.5995892829596952,
+      "stop_pct": 1.5474107803435404,
       "double_pattern": {
         "name": "Bitcoin (USD)",
         "timeframe": "1h",
@@ -1435,17 +1438,17 @@
         "first_volume_utc": "2026-12-19T02:00:00Z",
         "breakout_volume_confirmed": false,
         "second_shrinking": true,
-        "score": 9.0,
+        "score": 8.5,
         "stage": "结构确认",
         "proxy_source": "Coinbase BTC-USD spot"
       },
-      "signal_candle_price": 46346.72,
+      "signal_candle_price": 46723.19,
       "entry_quote": {
-        "price": 46524.02,
-        "utc": "2026-12-20T16:45:58.209733954+00:00",
+        "price": 46774.8,
+        "utc": "2026-12-20T17:01:25.148105941+00:00",
         "source": "Coinbase BTC-USD spot",
         "delay_unknown": true,
-        "age_seconds": 1.6793719999999999,
+        "age_seconds": 1.121627,
         "delayed": false
       },
       "setup_ready_at_candle": false,
@@ -1453,7 +1456,59 @@
         46213.31,
         45617.02
       ],
-      "entry_issue": "最新价格未保持突破确认；最新价格盈利空间不足"
+      "entry_issue": "最新价格未保持突破确认；最新价格盈利空间不足",
+      "conflict": true
+    },
+    {
+      "name": "Bitcoin (USD)",
+      "proxy_source": "Coinbase BTC-USD spot",
+      "mode": "Trend",
+      "timeframe": "1h",
+      "direction": "Buy",
+      "score": 8.0,
+      "reason": "趋势回调确认、方向及动量评分",
+      "confirmation": "核对CMC报价、点差、交易时段及事件；结构目标须验证",
+      "reference_candle_close_utc": "2026-12-20T17:00:00Z",
+      "reference_price": 46723.19,
+      "proxy_only": true,
+      "setup_ready": false,
+      "trigger_price": 46423.86,
+      "trigger_utc": "2026-12-20T16:00:00Z",
+      "atr": 385.1943256137806,
+      "distance_atr": 0.9110726110536639,
+      "distance_limit": 0.75,
+      "structure_ready": true,
+      "countertrend": false,
+      "risk_atr": 2.070431064666771,
+      "risk_note": "距离参考触发点 0.78 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
+      "reference_entry": 46774.8,
+      "reference_stop": 45977.281702315864,
+      "minor_obstacle": null,
+      "intermediate_levels": [
+        48148.0,
+        48291.21
+      ],
+      "reference_tp1": 47240.18,
+      "reference_tp2": 47383.04,
+      "rr_tp1": 0.5835352008240863,
+      "rr_tp2": 0.7626658871228739,
+      "stop_pct": 1.7050170127593036,
+      "signal_candle_price": 46723.19,
+      "entry_quote": {
+        "price": 46774.8,
+        "utc": "2026-12-20T17:01:25.148105941+00:00",
+        "source": "Coinbase BTC-USD spot",
+        "delay_unknown": true,
+        "age_seconds": 1.121627,
+        "delayed": false
+      },
+      "setup_ready_at_candle": false,
+      "original_targets": [
+        47240.18,
+        47383.04
+      ],
+      "entry_issue": "距离触发点过远，勿追单；最新价格盈利空间不足",
+      "conflict": true
     }
   ],
   "research_setups": [],
@@ -1472,13 +1527,13 @@
       "proxy_source": "Coinbase BTC-USD spot",
       "status": "反转已确认",
       "data_unverified": false,
-      "distance_to_invalidation_pct": 12.280452119141883,
+      "distance_to_invalidation_pct": 12.750754679870356,
       "distance_quote": {
-        "price": 46524.02,
-        "utc": "2026-12-20T16:45:58.209733954+00:00",
+        "price": 46774.8,
+        "utc": "2026-12-20T17:01:25.148105941+00:00",
         "source": "Coinbase BTC-USD spot",
         "delay_unknown": true,
-        "age_seconds": 1.6793719999999999,
+        "age_seconds": 1.121627,
         "delayed": false
       },
       "tp1": 60001.81923076923,
@@ -1503,12 +1558,31 @@
       "first_volume_utc": "2026-12-19T02:00:00Z",
       "breakout_volume_confirmed": false,
       "second_shrinking": true,
-      "score": 9.0,
+      "score": 8.5,
       "stage": "结构确认",
       "proxy_source": "Coinbase BTC-USD spot"
     }
   ],
-  "conflicts": [],
+  "conflicts": [
+    {
+      "name": "Bitcoin (USD)",
+      "timeframe": "1h",
+      "preferred": "Sell",
+      "reason": "多空冲突；等待进一步确认",
+      "buy_stage": 0,
+      "sell_stage": 2,
+      "sides": {
+        "Buy": [],
+        "Sell": [
+          {
+            "score": 8.5,
+            "neckline": 46112.28,
+            "stage": "结构确认"
+          }
+        ]
+      }
+    }
+  ],
   "risk_context": {
     "VIX": {
       "close": 17.389999389648438,
@@ -2236,13 +2310,13 @@
         "proxy_source": "Coinbase BTC-USD spot",
         "status": "反转已确认",
         "data_unverified": false,
-        "distance_to_invalidation_pct": 12.280452119141883,
+        "distance_to_invalidation_pct": 12.750754679870356,
         "distance_quote": {
-          "price": 46524.02,
-          "utc": "2026-12-20T16:45:58.209733954+00:00",
+          "price": 46774.8,
+          "utc": "2026-12-20T17:01:25.148105941+00:00",
           "source": "Coinbase BTC-USD spot",
           "delay_unknown": true,
-          "age_seconds": 1.6793719999999999,
+          "age_seconds": 1.121627,
           "delayed": false
         },
         "tp1": 60001.81923076923,
