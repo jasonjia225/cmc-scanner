@@ -1,5 +1,5 @@
 {
-  "scan_utc": "2026-12-25T15:01:22.268927Z",
+  "scan_utc": "2026-12-25T15:16:00.345736Z",
   "timezone": "UTC",
   "type": "public_proxy_research_only",
   "version": "V5.9.5",
@@ -719,20 +719,20 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-25T15:00:00Z",
+        "15m": "2026-12-25T15:15:00Z",
         "1h": "2026-12-25T15:00:00Z",
         "1d": "2026-12-25T00:00:00Z",
         "4h": "2026-12-25T12:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-25T15:00:00Z",
+      "last_complete_candle_utc": "2026-12-25T15:15:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 49448.87,
-          "ema20": 49852.0329552629,
-          "ema50": 49747.97998662102,
-          "rsi14": 36.500294351054116,
-          "atr14": 242.53284977011197,
+          "close": 49175.76,
+          "ema20": 49787.62600714262,
+          "ema50": 49725.5399871466,
+          "rsi14": 30.968445541558097,
+          "atr14": 254.50050335796124,
           "support20": 49333.59,
           "resistance20": 50681.33,
           "bars": 593
@@ -795,21 +795,21 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-25T15:00:00Z",
+        "15m": "2026-12-25T15:15:00Z",
         "1h": "2026-12-25T15:00:00Z",
         "1d": "2026-12-25T00:00:00Z",
         "4h": "2026-12-25T12:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-25T15:00:00Z",
+      "last_complete_candle_utc": "2026-12-25T15:15:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 1575.23,
-          "ema20": 1591.3565976145285,
-          "ema50": 1585.2329470581808,
-          "rsi14": 36.05391465351327,
-          "atr14": 8.354231792530841,
-          "support20": 1574.75,
+          "close": 1564.37,
+          "ema20": 1588.7864454607638,
+          "ema50": 1584.4147922717025,
+          "rsi14": 30.149948214522468,
+          "atr14": 8.711786664492934,
+          "support20": 1573.6,
           "resistance20": 1624.4,
           "bars": 593
         },
@@ -862,9 +862,9 @@
         "distance_limit": 0.75,
         "structure_ready": true,
         "countertrend": true,
-        "risk_atr": 0.20002204559004041,
+        "risk_atr": 0.046137397415341445,
         "risk_note": "距离参考触发点 0.19 ATR；近端阻力/支撑挡住2R=False；逆向反弹或回调尚未结束；历史结构目标",
-        "reference_entry": 1573.64,
+        "reference_entry": 1568.1,
         "reference_stop": 1566.4390079211096,
         "minor_obstacle": null,
         "intermediate_levels": [
@@ -873,18 +873,18 @@
         ],
         "reference_tp1": 1582.1,
         "reference_tp2": 1724.45,
-        "rr_tp1": 1.1748381205417555,
-        "rr_tp2": 20.94294763107637,
-        "stop_pct": 0.4576009810941843,
+        "rr_tp1": 8.428697630727454,
+        "rr_tp2": 94.13049104030274,
+        "stop_pct": 0.10592386192783183,
         "proxy_source": "Coinbase ETH-USD spot",
         "name": "Ethereum (USD)",
         "signal_candle_price": 1609.25,
         "entry_quote": {
-          "price": 1573.64,
-          "utc": "2026-12-25T15:01:31.087853875+00:00",
+          "price": 1568.1,
+          "utc": "2026-12-25T15:16:09.606359563+00:00",
           "source": "Coinbase ETH-USD spot",
           "delay_unknown": true,
-          "age_seconds": 1.3447,
+          "age_seconds": 0.409506,
           "delayed": false
         },
         "setup_ready_at_candle": false,
@@ -892,7 +892,7 @@
           1724.45,
           1753.1
         ],
-        "entry_issue": "最新价格未保持突破确认；止损距离过小；最新价格盈利空间不足"
+        "entry_issue": "最新价格未保持突破确认；止损距离过小"
       },
       "source_attempts": {},
       "timeframe_sources": {
@@ -1123,38 +1123,27 @@
         "trigger_price": 0.5398985147476196,
         "trigger_utc": "2026-12-25T13:00:00Z",
         "atr": 0.0002337803849949983,
-        "distance_atr": 0.006353195031522474,
+        "distance_atr": 0.0,
         "distance_limit": 0.75,
         "structure_ready": false,
         "countertrend": false,
-        "risk_atr": 2.050789451144059,
+        "risk_atr": 2.0444362561125367,
         "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
-        "reference_entry": 0.5399,
+        "reference_entry": null,
         "reference_stop": 0.5394205656525679,
         "minor_obstacle": null,
         "intermediate_levels": [],
         "reference_tp1": 0.5403068661689758,
         "reference_tp2": 0.5405113101005554,
-        "rr_tp1": 0.8486379233256178,
-        "rr_tp2": 1.2750653010773285,
-        "stop_pct": 0.08880058296576021,
+        "rr_tp1": 0.0,
+        "rr_tp2": 0.0,
+        "stop_pct": 0.08852572881685798,
         "proxy_source": "Yahoo Finance FX indicative",
         "name": "NZD/USD",
         "signal_candle_price": 0.5398985147476196,
-        "entry_quote": {
-          "price": 0.5399,
-          "utc": "2026-12-25T14:30:07+00:00",
-          "source": "Yahoo Finance FX indicative",
-          "delay_unknown": true,
-          "age_seconds": 1887.133295,
-          "delayed": true
-        },
+        "entry_quote": null,
         "setup_ready_at_candle": false,
-        "original_targets": [
-          0.5403068661689758,
-          0.5405113101005554
-        ],
-        "entry_issue": "报价时间距今31分钟，仅观察；最新价格盈利空间不足"
+        "entry_issue": "最新报价未核实"
       },
       "source_attempts": {},
       "timeframe_sources": {
@@ -1433,9 +1422,9 @@
       "distance_limit": 0.75,
       "structure_ready": true,
       "countertrend": true,
-      "risk_atr": 0.20002204559004041,
+      "risk_atr": 0.046137397415341445,
       "risk_note": "距离参考触发点 0.19 ATR；近端阻力/支撑挡住2R=False；逆向反弹或回调尚未结束；历史结构目标",
-      "reference_entry": 1573.64,
+      "reference_entry": 1568.1,
       "reference_stop": 1566.4390079211096,
       "minor_obstacle": null,
       "intermediate_levels": [
@@ -1444,16 +1433,16 @@
       ],
       "reference_tp1": 1582.1,
       "reference_tp2": 1724.45,
-      "rr_tp1": 1.1748381205417555,
-      "rr_tp2": 20.94294763107637,
-      "stop_pct": 0.4576009810941843,
+      "rr_tp1": 8.428697630727454,
+      "rr_tp2": 94.13049104030274,
+      "stop_pct": 0.10592386192783183,
       "signal_candle_price": 1609.25,
       "entry_quote": {
-        "price": 1573.64,
-        "utc": "2026-12-25T15:01:31.087853875+00:00",
+        "price": 1568.1,
+        "utc": "2026-12-25T15:16:09.606359563+00:00",
         "source": "Coinbase ETH-USD spot",
         "delay_unknown": true,
-        "age_seconds": 1.3447,
+        "age_seconds": 0.409506,
         "delayed": false
       },
       "setup_ready_at_candle": false,
@@ -1461,7 +1450,7 @@
         1724.45,
         1753.1
       ],
-      "entry_issue": "最新价格未保持突破确认；止损距离过小；最新价格盈利空间不足"
+      "entry_issue": "最新价格未保持突破确认；止损距离过小"
     },
     {
       "name": "Ethereum (USD)",
@@ -1483,9 +1472,9 @@
       "distance_limit": 0.75,
       "structure_ready": true,
       "countertrend": true,
-      "risk_atr": 1.6507961084359863,
+      "risk_atr": 1.4969114602612874,
       "risk_note": "距离参考触发点 0.66 ATR；近端阻力/支撑挡住2R=True；逆向反弹或回调尚未结束；历史结构目标",
-      "reference_entry": 1573.64,
+      "reference_entry": 1568.1,
       "reference_stop": 1514.2097023763329,
       "minor_obstacle": null,
       "intermediate_levels": [
@@ -1494,16 +1483,16 @@
       ],
       "reference_tp1": 1582.1,
       "reference_tp2": 1724.45,
-      "rr_tp1": 0.14235163440660173,
-      "rr_tp2": 2.537594560858166,
-      "stop_pct": 3.776613305690452,
+      "rr_tp1": 0.2597870232182873,
+      "rr_tp2": 2.9012643628699464,
+      "stop_pct": 3.4366620511234642,
       "signal_candle_price": 1609.25,
       "entry_quote": {
-        "price": 1573.64,
-        "utc": "2026-12-25T15:01:31.087853875+00:00",
+        "price": 1568.1,
+        "utc": "2026-12-25T15:16:09.606359563+00:00",
         "source": "Coinbase ETH-USD spot",
         "delay_unknown": true,
-        "age_seconds": 1.3447,
+        "age_seconds": 0.409506,
         "delayed": false
       },
       "setup_ready_at_candle": false,
@@ -1529,36 +1518,25 @@
       "trigger_price": 0.5398985147476196,
       "trigger_utc": "2026-12-25T13:00:00Z",
       "atr": 0.0002337803849949983,
-      "distance_atr": 0.006353195031522474,
+      "distance_atr": 0.0,
       "distance_limit": 0.75,
       "structure_ready": false,
       "countertrend": false,
-      "risk_atr": 2.050789451144059,
+      "risk_atr": 2.0444362561125367,
       "risk_note": "距离参考触发点 0.00 ATR；近端阻力/支撑挡住2R=True；历史结构目标",
-      "reference_entry": 0.5399,
+      "reference_entry": null,
       "reference_stop": 0.5394205656525679,
       "minor_obstacle": null,
       "intermediate_levels": [],
       "reference_tp1": 0.5403068661689758,
       "reference_tp2": 0.5405113101005554,
-      "rr_tp1": 0.8486379233256178,
-      "rr_tp2": 1.2750653010773285,
-      "stop_pct": 0.08880058296576021,
+      "rr_tp1": 0.0,
+      "rr_tp2": 0.0,
+      "stop_pct": 0.08852572881685798,
       "signal_candle_price": 0.5398985147476196,
-      "entry_quote": {
-        "price": 0.5399,
-        "utc": "2026-12-25T14:30:07+00:00",
-        "source": "Yahoo Finance FX indicative",
-        "delay_unknown": true,
-        "age_seconds": 1887.133295,
-        "delayed": true
-      },
+      "entry_quote": null,
       "setup_ready_at_candle": false,
-      "original_targets": [
-        0.5403068661689758,
-        0.5405113101005554
-      ],
-      "entry_issue": "报价时间距今31分钟，仅观察；最新价格盈利空间不足"
+      "entry_issue": "最新报价未核实"
     }
   ],
   "research_setups": [],
@@ -1577,13 +1555,13 @@
       "proxy_source": "Coinbase BTC-USD spot",
       "status": "反转已确认",
       "data_unverified": false,
-      "distance_to_invalidation_pct": 17.372809635377223,
+      "distance_to_invalidation_pct": 17.138458158643672,
       "distance_quote": {
-        "price": 49391.32,
-        "utc": "2026-12-25T15:01:28.577101700+00:00",
+        "price": 49251.63,
+        "utc": "2026-12-25T15:16:06.624086209+00:00",
         "source": "Coinbase BTC-USD spot",
         "delay_unknown": true,
-        "age_seconds": 1.029714,
+        "age_seconds": 0.521099,
         "delayed": false
       },
       "tp1": 60001.81923076923,
@@ -1592,27 +1570,7 @@
     }
   },
   "ended_boll": [],
-  "double_alerts": [
-    {
-      "name": "Bitcoin (USD)",
-      "timeframe": "15m",
-      "direction": "Buy",
-      "first_price": 49372.55,
-      "second_price": 49333.59,
-      "first_utc": "2026-12-25T07:30:00Z",
-      "second_utc": "2026-12-25T14:45:00Z",
-      "difference_pct": 0.07891024466025433,
-      "neckline": 50681.33,
-      "first_volume_ratio": 9.70645818699535,
-      "second_volume_ratio": 1.1084781451245957,
-      "first_volume_utc": "2026-12-25T08:00:00Z",
-      "breakout_volume_confirmed": false,
-      "second_shrinking": true,
-      "score": 4,
-      "stage": "疑似第二顶底",
-      "proxy_source": "Coinbase BTC-USD spot"
-    }
-  ],
+  "double_alerts": [],
   "conflicts": [],
   "risk_context": {
     "VIX": {
@@ -2414,13 +2372,13 @@
         "proxy_source": "Coinbase BTC-USD spot",
         "status": "反转已确认",
         "data_unverified": false,
-        "distance_to_invalidation_pct": 17.372809635377223,
+        "distance_to_invalidation_pct": 17.138458158643672,
         "distance_quote": {
-          "price": 49391.32,
-          "utc": "2026-12-25T15:01:28.577101700+00:00",
+          "price": 49251.63,
+          "utc": "2026-12-25T15:16:06.624086209+00:00",
           "source": "Coinbase BTC-USD spot",
           "delay_unknown": true,
-          "age_seconds": 1.029714,
+          "age_seconds": 0.521099,
           "delayed": false
         },
         "tp1": 60001.81923076923,
