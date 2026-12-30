@@ -1,7 +1,7 @@
 {
   "version": "V6.4.1",
   "min_score": 10,
-  "scan_utc": "2026-12-30T19:31:22.961771Z",
+  "scan_utc": "2026-12-30T19:46:13.867040Z",
   "timezone": "UTC",
   "type": "public_proxy_research_only",
   "cmc_quotes_verified": false,
@@ -18,35 +18,35 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-30T19:19:59Z",
+        "15m": "2026-12-30T19:45:00Z",
         "1h": "2026-12-30T19:00:00Z",
         "1d": "2026-12-30T05:00:00Z",
         "4h": "2026-12-30T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-30T19:19:59Z",
+      "last_complete_candle_utc": "2026-12-30T19:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 27729.5,
-          "ema20": 27860.574927496782,
-          "ema50": 27968.12847116223,
-          "rsi14": 20.595668212561293,
-          "atr14": 50.58455443830555,
-          "support20": 27717.5,
-          "resistance20": 28164.25,
-          "bars": 1880,
-          "adx14": 55.82160803546748
+          "close": 27460.8,
+          "ema20": 27603.41099982986,
+          "ema50": 27719.37638439083,
+          "rsi14": 24.41117160084687,
+          "atr14": 56.8767425301356,
+          "support20": 27415.4,
+          "resistance20": 27914.4,
+          "bars": 1299,
+          "adx14": 57.92004173534942
         },
         "1h": {
           "close": 27740.0,
-          "ema20": 28014.622417416835,
-          "ema50": 28057.387514627757,
-          "rsi14": 25.147762224621246,
-          "atr14": 88.52088021788124,
+          "ema20": 28014.63592378777,
+          "ema50": 28057.396689028057,
+          "rsi14": 25.139847965869027,
+          "atr14": 88.52943515670054,
           "support20": 27763.75,
           "resistance20": 28196.0,
-          "bars": 2838,
-          "adx14": 20.895981371700614
+          "bars": 2898,
+          "adx14": 20.892591748426234
         },
         "1d": {
           "close": 28020.75,
@@ -61,28 +61,40 @@
         },
         "4h": {
           "close": 27922.0,
-          "ema20": 27997.113871459693,
-          "ema50": 27668.53772599773,
-          "rsi14": 49.98222575931012,
-          "atr14": 192.32216582004415,
+          "ema20": 27997.225436522687,
+          "ema50": 27668.612949675404,
+          "rsi14": 49.978639022040845,
+          "atr14": 192.32738770804852,
           "support20": 27577.75,
           "resistance20": 28262.25,
-          "bars": 614,
-          "adx14": 19.49039225992203
+          "bars": 627,
+          "adx14": 19.498979652711313
         }
       },
       "watch": null,
       "source_attempts": {
         "15m NQ=F": {
           "error": null,
-          "status": "可用",
-          "bars": 1880,
+          "status": "K线过期、未收盘或休市",
+          "bars": 1879,
           "volume_available": true
+        },
+        "15m MNQ=F": {
+          "error": null,
+          "status": "K线过期、未收盘或休市",
+          "bars": 1878,
+          "volume_available": true
+        },
+        "15m NAS100_USD": {
+          "error": null,
+          "status": "可用",
+          "bars": 1299,
+          "volume_available": false
         },
         "1h NQ=F": {
           "error": null,
           "status": "可用",
-          "bars": 2838,
+          "bars": 2898,
           "volume_available": true
         },
         "1d NQ=F": {
@@ -93,7 +105,7 @@
         }
       },
       "timeframe_sources": {
-        "15m": "Yahoo Finance NQ=F futures proxy",
+        "15m": "OANDA NAS100_USD cfd proxy",
         "1h": "Yahoo Finance NQ=F futures proxy",
         "1d": "Yahoo Finance NQ=F futures proxy",
         "4h": "Yahoo Finance NQ=F futures proxy"
@@ -117,24 +129,24 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-30T19:30:00Z",
+        "15m": "2026-12-30T19:45:00Z",
         "1h": "2026-12-30T19:00:00Z",
         "1d": "2026-12-30T00:00:00Z",
         "4h": "2026-12-30T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-30T19:30:00Z",
+      "last_complete_candle_utc": "2026-12-30T19:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 3529.28,
-          "ema20": 3528.9526598544317,
-          "ema50": 3536.9229260289494,
-          "rsi14": 48.39111480119433,
-          "atr14": 6.842574939196544,
+          "close": 3526.95,
+          "ema20": 3528.761930344486,
+          "ema50": 3536.5318308905594,
+          "rsi14": 46.35949668834767,
+          "atr14": 6.855605300682479,
           "support20": 3513.67,
           "resistance20": 3558.835,
           "bars": 1299,
-          "adx14": 26.859570534933162
+          "adx14": 25.257920512663777
         },
         "1h": {
           "close": 3526.01,
@@ -213,24 +225,24 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-30T19:30:00Z",
+        "15m": "2026-12-30T19:45:00Z",
         "1h": "2026-12-30T19:00:00Z",
         "1d": "2026-12-30T00:00:00Z",
         "4h": "2026-12-30T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-30T19:30:00Z",
+      "last_complete_candle_utc": "2026-12-30T19:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 40.5495,
-          "ema20": 40.61278761282553,
-          "ema50": 40.84047159821853,
-          "rsi14": 45.021696307759655,
-          "atr14": 0.1592136348698858,
+          "close": 40.532,
+          "ema20": 40.60509355446119,
+          "ema50": 40.82837467279819,
+          "rsi14": 44.40764719180624,
+          "atr14": 0.15519837523632213,
           "support20": 40.2665,
           "resistance20": 41.3855,
           "bars": 1299,
-          "adx14": 28.38929758240081
+          "adx14": 26.68574714442416
         },
         "1h": {
           "close": 40.4935,
@@ -309,24 +321,24 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-30T19:30:00Z",
+        "15m": "2026-12-30T19:45:00Z",
         "1h": "2026-12-30T19:00:00Z",
         "1d": "2026-12-30T00:00:00Z",
         "4h": "2026-12-30T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-30T19:30:00Z",
+      "last_complete_candle_utc": "2026-12-30T19:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 48240.95,
-          "ema20": 48496.71133022387,
-          "ema50": 48543.48575916205,
-          "rsi14": 38.03279710455856,
-          "atr14": 198.22187945847625,
+          "close": 48327.03,
+          "ema20": 48480.551203535884,
+          "ema50": 48534.99729801845,
+          "rsi14": 42.12451918871137,
+          "atr14": 198.53031664001375,
           "support20": 48128.43,
           "resistance20": 49191.3,
           "bars": 1193,
-          "adx14": 23.524222194245787
+          "adx14": 25.18476451800261
         },
         "1h": {
           "close": 48272.88,
@@ -389,24 +401,24 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-30T19:30:00Z",
+        "15m": "2026-12-30T19:45:00Z",
         "1h": "2026-12-30T19:00:00Z",
         "1d": "2026-12-30T00:00:00Z",
         "4h": "2026-12-30T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-30T19:30:00Z",
+      "last_complete_candle_utc": "2026-12-30T19:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 1553.88,
-          "ema20": 1564.8041017134165,
-          "ema50": 1566.8345705236964,
-          "rsi14": 37.6832305994764,
-          "atr14": 7.853758598482115,
+          "close": 1558.13,
+          "ema20": 1564.1684729788055,
+          "ema50": 1566.4932148168846,
+          "rsi14": 42.46386008091982,
+          "atr14": 7.972775841447677,
           "support20": 1547.5,
-          "resistance20": 1596.59,
+          "resistance20": 1590.87,
           "bars": 1193,
-          "adx14": 25.45232453218329
+          "adx14": 26.67703314997721
         },
         "1h": {
           "close": 1557.6,
@@ -469,24 +481,24 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-30T19:30:00Z",
+        "15m": "2026-12-30T19:45:00Z",
         "1h": "2026-12-30T19:00:00Z",
         "1d": "2026-12-30T00:00:00Z",
         "4h": "2026-12-30T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-30T19:30:00Z",
+      "last_complete_candle_utc": "2026-12-30T19:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 26542.6,
-          "ema20": 26609.74148442147,
-          "ema50": 26613.188720795955,
-          "rsi14": 28.616985876751666,
-          "atr14": 24.832375582830092,
-          "support20": 26553.2,
+          "close": 26565.6,
+          "ema20": 26605.537533524184,
+          "ema50": 26611.322496451015,
+          "rsi14": 37.190713790071555,
+          "atr14": 24.80149161262779,
+          "support20": 26538.6,
           "resistance20": 26699.7,
           "bars": 1299,
-          "adx14": 25.623145817402886
+          "adx14": 27.11552136756403
         },
         "1h": {
           "close": 26568.2,
@@ -729,24 +741,24 @@
         "4h": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-30T19:30:00Z",
+        "15m": "2026-12-30T19:45:00Z",
         "1h": "2026-12-30T19:00:00Z",
         "1d": "2026-12-30T00:00:00Z",
         "4h": "2026-12-30T16:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-30T19:30:00Z",
+      "last_complete_candle_utc": "2026-12-30T19:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
           "close": 76.651,
-          "ema20": 77.06051252892443,
-          "ema50": 77.43471989411239,
+          "ema20": 77.02151133569353,
+          "ema50": 77.4039857806178,
           "rsi14": 35.7454052162989,
-          "atr14": 0.25914297516690954,
-          "support20": 76.621,
-          "resistance20": 77.631,
+          "atr14": 0.2527756197978447,
+          "support20": 76.451,
+          "resistance20": 77.601,
           "bars": 1299,
-          "adx14": 26.464152667599173
+          "adx14": 27.798249784242568
         },
         "1h": {
           "close": 77.056,
@@ -826,15 +838,31 @@
   "boll_alerts": [],
   "changes": [],
   "contexts": {
-    "US NDAQ 100 - Cash|Yahoo Finance NQ=F futures proxy": {
+    "US NDAQ 100 - Cash|OANDA NAS100_USD cfd proxy": {
       "direction": null,
       "frames": {
         "15m": "Sell",
+        "1h": null,
+        "4h": null,
+        "1d": null
+      },
+      "status": "方向证据不足",
+      "reversal": false,
+      "anchor": null,
+      "anchor_utc": null,
+      "ten_day": {
+        "status": "unavailable"
+      }
+    },
+    "US NDAQ 100 - Cash|Yahoo Finance NQ=F futures proxy": {
+      "direction": null,
+      "frames": {
+        "15m": null,
         "1h": "Sell",
         "4h": "Flat",
         "1d": "Flat"
       },
-      "status": "周期分歧或震荡",
+      "status": "方向证据不足",
       "reversal": false,
       "anchor": "Buy",
       "anchor_utc": "2026-12-30T15:45:50.257429Z",
@@ -845,15 +873,15 @@
     "Gold - Cash|OANDA XAU_USD cfd proxy": {
       "direction": "Sell",
       "frames": {
-        "15m": "Flat",
+        "15m": "Sell",
         "1h": "Sell",
         "4h": "Sell",
         "1d": "Sell"
       },
-      "status": "未确认反转",
+      "status": "方向一致",
       "reversal": false,
       "anchor": "Sell",
-      "anchor_utc": "2026-12-30T19:31:09.864326Z",
+      "anchor_utc": "2026-12-30T19:46:05.390896Z",
       "ten_day": {
         "status": "unavailable"
       }
@@ -869,7 +897,7 @@
       "status": "方向一致",
       "reversal": false,
       "anchor": "Sell",
-      "anchor_utc": "2026-12-30T19:31:12.009337Z",
+      "anchor_utc": "2026-12-30T19:46:05.737442Z",
       "ten_day": {
         "status": "unavailable"
       }
@@ -917,7 +945,7 @@
       "status": "短线回调，未确认反转",
       "reversal": false,
       "anchor": "Buy",
-      "anchor_utc": "2026-12-30T19:31:21.160458Z",
+      "anchor_utc": "2026-12-30T19:46:12.745595Z",
       "ten_day": {
         "status": "unavailable"
       }
@@ -949,7 +977,7 @@
       "status": "方向一致",
       "reversal": false,
       "anchor": "Sell",
-      "anchor_utc": "2026-12-30T19:31:22.960945Z",
+      "anchor_utc": "2026-12-30T19:46:13.866330Z",
       "ten_day": {
         "status": "unavailable"
       }
@@ -964,12 +992,12 @@
       "US NDAQ 100 - Cash|Yahoo Finance NQ=F futures proxy": {
         "direction": null,
         "frames": {
-          "15m": "Sell",
+          "15m": null,
           "1h": "Sell",
           "4h": "Flat",
           "1d": "Flat"
         },
-        "status": "周期分歧或震荡",
+        "status": "方向证据不足",
         "reversal": false,
         "anchor": "Buy",
         "anchor_utc": "2026-12-30T15:45:50.257429Z",
@@ -980,15 +1008,15 @@
       "Gold - Cash|OANDA XAU_USD cfd proxy": {
         "direction": "Sell",
         "frames": {
-          "15m": "Flat",
+          "15m": "Sell",
           "1h": "Sell",
           "4h": "Sell",
           "1d": "Sell"
         },
-        "status": "未确认反转",
+        "status": "方向一致",
         "reversal": false,
         "anchor": "Sell",
-        "anchor_utc": "2026-12-30T19:31:09.864326Z",
+        "anchor_utc": "2026-12-30T19:46:05.390896Z",
         "ten_day": {
           "status": "unavailable"
         }
@@ -1004,7 +1032,7 @@
         "status": "方向一致",
         "reversal": false,
         "anchor": "Sell",
-        "anchor_utc": "2026-12-30T19:31:12.009337Z",
+        "anchor_utc": "2026-12-30T19:46:05.737442Z",
         "ten_day": {
           "status": "unavailable"
         }
@@ -1052,7 +1080,7 @@
         "status": "短线回调，未确认反转",
         "reversal": false,
         "anchor": "Buy",
-        "anchor_utc": "2026-12-30T19:31:21.160458Z",
+        "anchor_utc": "2026-12-30T19:46:12.745595Z",
         "ten_day": {
           "status": "unavailable"
         }
@@ -1084,7 +1112,7 @@
         "status": "方向一致",
         "reversal": false,
         "anchor": "Sell",
-        "anchor_utc": "2026-12-30T19:31:22.960945Z",
+        "anchor_utc": "2026-12-30T19:46:13.866330Z",
         "ten_day": {
           "status": "unavailable"
         }
@@ -1125,7 +1153,7 @@
       "start": "2026-12-27T05:00:00Z",
       "end": "2027-01-03T05:00:00Z",
       "source": "Forex Factory",
-      "fetched": "2026-12-30T18:45:51.970453Z"
+      "fetched": "2026-12-30T19:46:03.821246Z"
     },
     "news_seen": {
       "USD|2026-12-30T19:00:00Z": "2026-12-30T19:00:00Z"
@@ -1151,7 +1179,7 @@
     "start": "2026-12-27T05:00:00Z",
     "end": "2027-01-03T05:00:00Z",
     "source": "Forex Factory",
-    "fetched": "2026-12-30T18:45:51.970453Z"
+    "fetched": "2026-12-30T19:46:03.821246Z"
   },
   "blocks": [
     "USD FOMC 会议纪要 ｜ 暂停新增至 12-31 09:00 NZ（含）"
