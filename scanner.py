@@ -1,10 +1,19 @@
-"""Public-data CMC proxy scanner. Research only, never places trades.
-No data = no signal. Never equates public reference prices with CMC CFD quotes.
+"""胜利循环 V6.3.1. Public proxies only. No orders or account positions.
+
+python scanner.py             -> reports/latest.json and reports/latest.md
+python scanner.py --help      -> historical replay options
 """
+import argparse
+from zoneinfo import ZoneInfo
+import copy
+import math
+import tempfile
+from collections import Counter
+
+
 import json, os, time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 from urllib.parse import quote
 import numpy as np
 import pandas as pd
@@ -13,22 +22,16 @@ import requests
 S = requests.Session()
 S.headers.update({'User-Agent':'Mozilla/5.0 CMC-research-scanner/1.0','Accept':'application/json'})
 UTC=timezone.utc
-NOW=datetime.now(UTC)
-# V5: fourteen instruments; VIX is context only.
+
+
 ASSETS = [
- ('NVDA','NVDA','Yahoo Finance US equity'),
- ('MU','MU','Yahoo Finance US equity'),
- ('MSTR','MSTR','Yahoo Finance US equity'),
- ('TSLA','TSLA','Yahoo Finance US equity'),
- ('SNDK','SNDK','Yahoo Finance US equity'),
- ('Germany 40 - Cash','^GDAXI','Yahoo Finance DAX cash index proxy'),
  ('US NDAQ 100 - Cash','^NDX','Yahoo Finance NDX cash index proxy'),
- ('Bitcoin (USD)',None,'Coinbase BTC-USD spot'),
- ('Ethereum (USD)',None,'Coinbase ETH-USD spot'),
- ('Hong Kong 50 - Cash','^HSI','Yahoo Finance Hang Seng cash index proxy'),
- ('NZD/USD','NZDUSD=X','Yahoo Finance FX indicative'),
  ('Gold - Cash','GC=F','Yahoo Finance COMEX gold futures proxy'),
  ('Silver - Cash','SI=F','Yahoo Finance COMEX silver futures proxy'),
+ ('Bitcoin (USD)',None,'Coinbase BTC-USD spot'),
+ ('Ethereum (USD)',None,'Coinbase ETH-USD spot'),
+ ('Germany 40 - Cash','^GDAXI','Yahoo Finance DAX cash index proxy'),
+ ('Hong Kong 50 - Cash','^HSI','Yahoo Finance Hang Seng cash index proxy'),
  ('Crude Oil West Texas - Cash','CL=F','Yahoo Finance NYMEX WTI futures proxy'),
 ]
 INDEX_FUTURES={'Germany 40 - Cash':'FDAX=F','US NDAQ 100 - Cash':'NQ=F','Hong Kong 50 - Cash':'HSI=F'}
@@ -43,34 +46,70 @@ INDEX_ETFS={'Germany 40 - Cash':['EXS1.DE'], 'US NDAQ 100 - Cash':['QQQ'], 'Hong
 def volume_allowed(name,d):
     return name != 'NZD/USD' and (name not in INDEX_FUTURES or (d.attrs.get('futures',False) or d.attrs.get('etf',False)))
 
-def session_status(name,source,df,tf):
-    if df is None or df.empty:return '获取失败或无数据'
-    age=(NOW-df.index[-1].to_pydatetime()).total_seconds()-({'15m':900,'1h':3600,'4h':14400,'1d':86400}[tf])
-    if age<= {'15m':2700,'1h':10800,'4h':43200,'1d':345600}[tf]:return '可用'
-    if name in INDEX_FUTURES or name in ('NVDA','MU','MSTR','TSLA','SNDK'):
-        zone='Asia/Hong_Kong' if name.startswith('Hong') else 'Europe/Berlin' if name.startswith('Germany') else 'America/New_York'
-        local=NOW.astimezone(ZoneInfo(zone))
-        if local.weekday()==5 or (local.weekday()==6 and ('futures' not in source or local.hour<18)):
-            return '周末通常休市（交易所日历未核实）'
-    return '数据延迟或过期（休市状态未核实）'
+VERSION = "V6.3.1"
+TF = {'15m': 900, '1h': 3600, '1d': 86400}
+SECONDS = {'15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
+MIN_SCORE = 10  # Inclusive final score for new plans and watch candidates.
+CONFLICT_FLOOR = 8  # Keep the original veto even when the other side is not shown.
+TRACK_BARS = 8
+US_STOCKS = {'NVDA','MU','MSTR','TSLA','SNDK','US NDAQ 100 - Cash'}
+MODES = {'Trend':'趋势回调','Range Breakout':'区间突破',
+         'Double Bottom/Top Reversal':'双顶双底','BOLL Reversal':'布林反转'}
 
-def resolve_conflicts(watches,details):
-    conflicts=[]
-    for tf in {a['timeframe'] for a in details} | {w['timeframe'] for w in watches}:
-        ds=[a for a in details if a['timeframe']==tf]
-        ws=[w for w in watches if w['timeframe']==tf]
-        sides={a['direction'] for a in ds+ws}
-        if len(sides)<2:continue
-        rank={'疑似第二顶底':1,'结构确认':2,'颈线已突破':3}
-        scores={side:max([rank.get(a['stage'],0) for a in ds if a['direction']==side]+[0]) for side in sides}
-        buy,sell=scores['Buy'],scores['Sell']
-        preferred='Buy' if buy>sell else 'Sell' if sell>buy else None
-        for w in ws:w['setup_ready']=False;w['conflict']=True
-        conflicts.append(dict(timeframe=tf,preferred=preferred,reason='多空冲突；等待进一步确认',buy_stage=buy,sell_stage=sell, sides={side:[{'score':a.get('score'), 'neckline':a.get('neckline'), 'stage':a.get('stage')} for a in ds if a['direction']==side] for side in sides}))
-    return conflicts
 
-# Actual data providers vary. This scan does not claim guaranteed exchange real-time data.
-TF={'15m':900,'1h':3600,'1d':86400}
+def utc(value=None):
+    if value is None:
+        return pd.Timestamp.now(tz='UTC')
+    stamp = pd.Timestamp(value)
+    return stamp.tz_localize('UTC') if stamp.tzinfo is None else stamp.tz_convert('UTC')
+
+
+def iso(value):
+    return utc(value).isoformat().replace('+00:00','Z')
+
+
+def nz(value):
+    return utc(value).tz_convert('Pacific/Auckland').strftime('%m-%d %H:%M')
+
+
+def fresh_bar(frame, tf, now):
+    if frame is None or frame.empty:
+        return False
+    age = (utc(now) - frame.index[-1]).total_seconds() - SECONDS[tf]
+    return 0 <= age < SECONDS[tf]
+
+
+def session_status(name, source, df, tf, now=None):
+    if df is None or df.empty:
+        return '缺少数据'
+    if not fresh_bar(df,tf,now):
+        return 'K线过期、未收盘或休市'
+    return '可用' if len(df)>=60 else '样本不足60根'
+
+
+def adjacent(name, tf, before, after, frame):
+    """Avoid bridging missing data. US cash blocks run from 09:30 New York."""
+    delta = (after-before).total_seconds()
+    if delta == SECONDS[tf]:
+        return True
+    if delta <= 0:
+        return False
+    if name in US_STOCKS and not frame.attrs.get('futures'):
+        a, b = (x.tz_convert('America/New_York') for x in (before,after))
+        day = a.date()+timedelta(days=1)
+        while day.weekday() >= 5:
+            day += timedelta(days=1)
+        # Unknown exchange holidays are treated as gaps, never fabricated bars.
+        if b.date()!=day:
+            return False
+        if tf=='1d':
+            return True
+        last = {'15m':945,'1h':930,'4h':570}[tf]
+        return a.hour*60+a.minute == last and b.hour*60+b.minute == 570
+    if tf=='1d' and not name.startswith(('Bitcoin','Ethereum')):
+        return (before.weekday()==4 and after.weekday()==0 and 71*3600<=delta<=73*3600) or 23*3600<=delta<=25*3600
+    return False
+
 
 def request_json(url,params=None):
     try:
@@ -78,9 +117,9 @@ def request_json(url,params=None):
         if r.status_code!=200: return None,f'HTTP {r.status_code}'
         return r.json(),None
     except (requests.RequestException,ValueError) as e:
-        return None,f'{type(e).__name__}: {str(e)[:120]}'
+        return None,type(e).__name__
 
-def clean(df,seconds,now=NOW):
+def clean(df,seconds,now=None):
     if df is None or df.empty: return None
     df=df.copy()
     df.index=pd.to_datetime(df.index,utc=True)
@@ -89,7 +128,12 @@ def clean(df,seconds,now=NOW):
         df[k]=pd.to_numeric(df[k],errors='coerce')
     df=df.dropna(subset=['open','high','low','close'])
     # Timestamps are candle OPEN times. Exclude unfinished bars.
-    cutoff=pd.Timestamp(now)
+    cutoff=utc(now)
+    df=df.replace([np.inf,-np.inf],np.nan).dropna(subset=['open','high','low','close'])
+    df=df[(df.low>0)&(df.low<=df[['open','close']].min(axis=1))&
+          (df.high>=df[['open','close']].max(axis=1))]
+    if 'volume' in df:
+        df['volume']=pd.to_numeric(df.volume,errors='coerce').astype(float)
     return df[df.index+pd.Timedelta(seconds=seconds)<=cutoff]
 
 def yahoo(symbol,interval,range_):
@@ -103,7 +147,7 @@ def yahoo(symbol,interval,range_):
             ts=result['timestamp']; q=result['indicators']['quote'][0]
             df=pd.DataFrame({**{k:q[k] for k in ['open','high','low','close']},'volume':q.get('volume',[None]*len(ts))},index=pd.to_datetime(ts,unit='s',utc=True))
             return clean(df,TF[interval]),None
-        except (TypeError,KeyError,IndexError) as e: errors.append(f'{host}: malformed response {e}')
+        except (ValueError,TypeError,KeyError,IndexError) as e: errors.append(f'{host}: malformed response {e}')
     return None,'; '.join(errors)
 
 def oanda_index(name,tf):
@@ -113,7 +157,7 @@ def oanda_index(name,tf):
     host='api-fxtrade.oanda.com' if os.getenv('OANDA_ENV')=='live' else 'api-fxpractice.oanda.com'
     try:
         r=S.get(f'https://{host}/v3/instruments/{(OANDA_INDEX|OANDA_COMMODITIES)[name]}/candles',
-          headers={'Authorization':'Bearer '+token},params={'granularity':{'15m':'M15','1h':'H1','1d':'D'}[tf], 'count':500,'price':'M','dailyAlignment':0,'alignmentTimezone':'UTC'},timeout=13)
+          headers={'Authorization':'Bearer '+token},params={'granularity':{'15m':'M15','1h':'H1','1d':'D'}[tf], 'count':1300 if tf=='15m' else 500,'price':'M','dailyAlignment':0,'alignmentTimezone':'UTC'},timeout=13)
         if r.status_code!=200:return None,f'OANDA HTTP {r.status_code}'
         rows=[{'time':c['time'],**{k:float(c['mid'][v]) for k,v in zip(('open','high','low','close'),'ohlc')},'volume':np.nan} for c in r.json()['candles'] if c['complete']]
         if not rows:return None,'OANDA no complete candles'
@@ -125,7 +169,7 @@ def twelve_index(name,tf):
     suffix={'US NDAQ 100 - Cash':'NDX','Germany 40 - Cash':'DAX','Hong Kong 50 - Cash':'HSI'}[name]
     symbol=os.getenv('TWELVE_DATA_'+suffix+'_SYMBOL')
     if not key or not symbol:return None,'Twelve Data key or instrument not configured'
-    obj,err=request_json('https://api.twelvedata.com/time_series',{'symbol':symbol,'interval':{'15m':'15min','1h':'1h','1d':'1day'}[tf],'outputsize':1000,'timezone':'UTC','apikey':key})
+    obj,err=request_json('https://api.twelvedata.com/time_series',{'symbol':symbol,'interval':{'15m':'15min','1h':'1h','1d':'1day'}[tf],'outputsize':1300 if tf=='15m' else 1000,'timezone':'UTC','apikey':key})
     if err:return None,'Twelve Data request failed'
     try:
         rows=[{'time':r['datetime'],**{k:float(r[k]) for k in ('open','high','low','close')},'volume':np.nan} for r in obj['values']]
@@ -136,8 +180,8 @@ def coinbase(symbol,seconds):
     # Coinbase Exchange candles: [time,low,high,open,close,volume], max 300 buckets.
     # Chunking 200 candles per request, enough for EMA50 and daily trends.
     rows=[]; errors=[]
-    end=int(NOW.timestamp()//seconds*seconds)
-    for batch in range(3):
+    end=int(utc().timestamp()//seconds*seconds)
+    for batch in range(6 if seconds==900 else 3):
         start=end-200*seconds
         obj,err=request_json(f'https://api.exchange.coinbase.com/products/{symbol}/candles',
             {'granularity':seconds,'start':datetime.fromtimestamp(start,UTC).isoformat(),
@@ -157,7 +201,7 @@ def aggregate_4h(hourly, name=None):
     if hourly is None or hourly.empty:return None
     # UTC 4h buckets; accept only four strictly consecutive hourly candles.
     groups=[]
-    if not hourly.attrs.get('futures') and name in {'NVDA','MU','MSTR','TSLA','SNDK','US NDAQ 100 - Cash'}:
+    if not hourly.attrs.get('futures') and name in US_STOCKS:
         local=hourly.index.tz_convert('America/New_York')
         # Only full 09:30–13:30 regular-session blocks; discard partial session tail.
         mask=(local.hour*60+local.minute>=570)&(local.hour*60+local.minute<810)
@@ -173,252 +217,6 @@ def aggregate_4h(hourly, name=None):
     if not groups:return None
     result=pd.DataFrame(groups,columns=['time','open','high','low','close','volume']).set_index('time');result.attrs.update(hourly.attrs);return result
 
-def metrics(df):
-    if df is None or len(df)<60:return None
-    c=df.close; h=df.high; l=df.low
-    ema20=c.ewm(span=20,adjust=False).mean();ema50=c.ewm(span=50,adjust=False).mean()
-    d=c.diff(); gain=d.clip(lower=0).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
-    loss=(-d.clip(upper=0)).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
-    rs=gain/loss.replace(0,np.nan);rsi=100-100/(1+rs);rsi=rsi.mask((loss==0)&(gain>0),100).mask((loss==0)&(gain==0),50)
-    tr=pd.concat([h-l,(h-c.shift()).abs(),(l-c.shift()).abs()],axis=1).max(axis=1)
-    atr=tr.ewm(alpha=1/14,adjust=False,min_periods=14).mean()
-    return {'close':float(c.iloc[-1]),'ema20':float(ema20.iloc[-1]),
-            'ema50':float(ema50.iloc[-1]),'rsi14':float(rsi.iloc[-1]) if pd.notna(rsi.iloc[-1]) else None,
-            'atr14':float(atr.iloc[-1]),'support20':float(l.iloc[-21:-1].min()),
-            'resistance20':float(h.iloc[-21:-1].max()),'bars':len(df)}
-
-def iso(dt):return dt.isoformat().replace('+00:00','Z')
-
-def boll_events(name,bars,now=NOW):
-    candidates=[]; alerts=[]
-    seconds={**TF,'4h':14400}
-    for t,d in bars.items():
-        if len(d)<28:continue
-        end=d.index[-1].to_pydatetime()+timedelta(seconds=seconds[t])
-        # Only report recent closed bars, not historical weekend repeats.
-        if not 0 <= (now-end).total_seconds() < seconds[t]+900:continue
-        c=d.close; mid=c.rolling(26).mean(); sd=c.rolling(26).std(ddof=0)
-        tr=pd.concat([d.high-d.low,(d.high-c.shift()).abs(),(d.low-c.shift()).abs()],axis=1).max(axis=1)
-        atr=float(tr.ewm(alpha=1/14,adjust=False,min_periods=14).mean().iloc[-1])
-        if not np.isfinite(atr) or atr<=0:continue
-        delta=c.diff(); g=delta.clip(lower=0).ewm(alpha=1/14,adjust=False,min_periods=14).mean(); loss=(-delta.clip(upper=0)).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
-        rsi=(100-100/(1+g/loss.replace(0,np.nan))).mask((loss==0)&(g>0),100).mask((g==0)&(loss>0),0)
-        v=d.get('volume',pd.Series(np.nan,index=d.index)); ratio=v/v.shift().rolling(20,min_periods=20).mean().replace(0,np.nan)
-        if not volume_allowed(name,d):ratio=ratio*np.nan
-        for sign in (1,-1):
-            band=mid-sign*2*sd; outside=d.high<band if sign==1 else d.low>band
-            direction='Buy' if sign==1 else 'Sell'; entry=float(c.iloc[-1]); stamp=iso(end)
-            if bool(outside.iloc[-1]) and not bool(outside.iloc[-2]):
-                alerts.append(dict(name=name,timeframe=t,direction=direction,reference_price=entry,reference_candle_close_utc=stamp,trigger_low=float(d.low.iloc[-1]),trigger_high=float(d.high.iloc[-1]),score=5,reason='第一根整根出轨；等待下一根收盘反转'))
-            if not bool(outside.iloc[-2]) or bool(outside.iloc[-3]):continue
-            # Do not bridge missing/inactive sessions as if adjacent intraday bars.
-            if t!='1d' and (d.index[-1]-d.index[-2]).total_seconds()!=seconds[t]:continue
-            o=float(d.open.iloc[-1]); h=float(d.high.iloc[-1]); l=float(d.low.iloc[-1]); body=abs(entry-o)
-            wick=min(o,entry)-l if sign==1 else h-max(o,entry)
-            spike=bool(ratio.iloc[-1]>=2 or ratio.iloc[-2]>=2)
-            back=sign*(entry-float(band.iloc[-1]))>=0
-            reversal=sign*(entry-o)>0 and (wick>=max(body,.1*atr) or spike or back or sign*(entry-float(c.iloc[-2]))>0)
-            # Reject substantial new adverse extremes even on a positive candle.
-            adverse=float(d.low.iloc[-2])-l if sign==1 else h-float(d.high.iloc[-2])
-            if not reversal or adverse>.5*atr:continue
-            extreme=bool((rsi.iloc[-2:]<30).any() if sign==1 else (rsi.iloc[-2:]>70).any())
-            score=8+int(spike)+int(extreme)
-            stop=float(d.low.iloc[-2:].min()-.3*atr if sign==1 else d.high.iloc[-2:].max()+.3*atr)
-            risk=sign*(entry-stop); tp1=float(mid.iloc[-1]); tp2=float((mid+sign*2*sd).iloc[-1]);
-            if risk<=0 or min(entry,stop,tp1,tp2)<=0:continue
-            rr1=sign*(tp1-entry)/risk; rr2=sign*(tp2-entry)/risk
-            chase=abs(entry-float(c.iloc[-2]))/atr
-            obstacle=float(d.high.iloc[-21:-2].max() if sign==1 else d.low.iloc[-21:-2].min())
-            blocked=0<sign*(obstacle-entry)<2*risk
-            ready=rr1>=2 and rr2>=rr1 and chase<=1 and risk<=4*atr and not blocked
-            candidates.append(dict(mode='BOLL Reversal',boll_chase_anchor=float(c.iloc[-2]),boll_chase_distance=atr,timeframe=t,direction=direction,score=float(score),reason=f'整根出轨5＋第二根反转3＋放量{int(spike)}＋RSI极端{int(extreme)}',confirmation='第二根已收盘；核对CMC及成本',reference_candle_close_utc=stamp,reference_price=entry,proxy_only=True,setup_ready=bool(ready),risk_note=f'距离首根收盘 {chase:.2f} ATR；近端阻力/支撑挡住2R={blocked}；中轨2R达标={rr1>=2}；轨道为当前快照，会移动',reference_entry=entry,reference_stop=stop,reference_tp1=tp1,reference_tp2=tp2,rr_tp1=float(rr1),rr_tp2=float(rr2),stop_pct=100*risk/entry))
-    return candidates,alerts
-
-def structural_targets(fresh,t,sign,entry,atr):
-    """Confirmed pivots only; score prominence, repeated tests and higher timeframe."""
-    order=['15m','1h','4h','1d']; base=order.index(t)
-    pivots=[]
-    for ft,frame in fresh.items():
-        rank=order.index(ft)-base
-        if rank not in ((0,1,2) if t=='15m' else (0,1)):continue
-        frame=frame.iloc[-120:]; local=metrics(frame)['atr14']
-        if not np.isfinite(local) or local<=0:continue
-        series=sign*(frame.high if sign==1 else frame.low)
-        for i in range(3,len(series)-3):
-            v=float(series.iloc[i]); distance=v-sign*entry
-            if distance<=0 or v<series.iloc[i-3:i+4].max():continue
-            prominence=min(v-series.iloc[i-3:i].min(),v-series.iloc[i+1:i+4].min())/local
-            pivots.append((distance,rank,float(prominence),i,ft))
-    groups=[]
-    for item in sorted(pivots):
-        if not groups or item[0]-groups[-1][0][0]>.35*atr:groups.append([item])
-        else:groups[-1].append(item)
-    major=[]; minor=[]
-    for group in groups:
-        tests=[]
-        for item in group:
-            if not any(item[4]==q[4] and abs(item[3]-q[3])<6 for q in tests):tests.append(item)
-        # For 15m entries, distinguish short-term pivots from major higher-timeframe structure.
-        if t=='15m':
-            strong=any((q[1]>=1 and q[2]>=1.0) or (q[1]==2 and q[2]>=.5) or (q[1]==0 and q[2]>=2.0) for q in group) or any(q[1]>=1 and sum(x[4]==q[4] for x in tests)>=2 for q in tests)
-        else:
-            strong=any(q[2]>=1.0 or (q[1]==1 and q[2]>=.5) for q in group) or any(sum(x[4]==q[4] for x in tests)>=2 for q in tests)
-        (major if strong else minor).append(entry+sign*group[0][0])
-    return major,minor
-
-def evaluate(name,bars, double_alerts=None):
-    if double_alerts is None: double_alerts=[]
-    candidates=[]
-    seconds={**TF,'4h':14400}
-    fresh={t:d for t,d in bars.items() if len(d)>=60 and 0 <= (NOW-d.index[-1].to_pydatetime()-timedelta(seconds=seconds[t])).total_seconds() <= {'15m':2700,'1h':10800,'4h':43200,'1d':345600}[t]}
-    m={t:metrics(d) for t,d in fresh.items()}
-    # Volume is not reliable on cash indices or indicative FX.
-    def add(mode,t,sign,score,stop,reason,ready,anchor,anchor_time=None):
-        if score<8:return
-        a=m[t]; entry=a['close']; atr=a['atr14']; risk=sign*(entry-stop)
-        if not np.isfinite(risk) or risk<=0 or entry<=0:return
-        # Prefer actual known resistance/support before theoretical R targets.
-        offset=sign*(entry-anchor)/atr
-        chase=max(0.,offset)
-        limit={'Trend':.75,'Range Breakout':.75,'Double Bottom/Top Reversal':1.0}.get(mode,1.)
-        structure_ready=bool(ready)
-        # A favorable price is not a chase, but must still pass structure confirmation.
-        # Actual historical swing levels, never manufacture fixed-R targets.
-        distinct,minor=structural_targets(fresh,t,sign,entry,atr)
-        target=distinct[0] if distinct else None
-        target2=distinct[1] if len(distinct)>1 else None
-        near_minor=next((v for v in minor if target is None or sign*(v-target)<0),None)
-        rr1=sign*(target-entry)/risk if target is not None else 0.
-        rr2=sign*(target2-entry)/risk if target2 is not None else 0.
-        blocked=bool(target is not None and rr1<2)
-        lower=fresh.get('15m' if t=='1h' else '1h' if t=='4h' else t)
-        lm=metrics(lower) if lower is not None else None
-        counter=bool(lm and sign*(lm['close']-lm['ema20'])<0 and sign*(lower.close.iloc[-1]-lower.close.iloc[-3])<0)
-        ready=bool(ready and chase<=limit and risk<=4*atr and rr1>=2 and not counter and stop>0)
-        if stop<=0:return
-        candidates.append(dict(mode=mode,timeframe=t,direction='Buy' if sign==1 else 'Sell',score=float(score),reason=reason,confirmation='核对CMC报价、点差、交易时段及事件；结构目标须验证',reference_candle_close_utc=iso(fresh[t].index[-1].to_pydatetime()+timedelta(seconds=seconds[t])),reference_price=entry,proxy_only=True,setup_ready=ready,trigger_price=float(anchor),trigger_utc=anchor_time,atr=float(atr),distance_atr=float(offset),distance_limit=limit,structure_ready=structure_ready,countertrend=counter,risk_atr=float(risk/atr),risk_note=f'距离参考触发点 {chase:.2f} ATR；近端阻力/支撑挡住2R={blocked}；'+('逆向反弹或回调尚未结束；' if counter else '')+('真实技术目标未核实' if target is None else '历史结构目标'),reference_entry=entry,reference_stop=float(stop),minor_obstacle=near_minor,intermediate_levels=[v for v in minor if target is None or sign*(v-target)<0],reference_tp1=target,reference_tp2=target2,rr_tp1=float(rr1),rr_tp2=float(rr2),stop_pct=100*risk/entry))
-    for t,d in fresh.items():
-        if t=='1d':continue
-        a=m[t]; atr=a['atr14']; entry=a['close']
-        if not np.isfinite(atr) or atr<=0:continue
-        c=d.close; mid=c.rolling(26).mean(); sd=c.rolling(26).std(ddof=0)
-        v=d.get('volume',pd.Series(np.nan,index=d.index)); ratio=v/v.shift().rolling(20,min_periods=20).mean().replace(0,np.nan) if volume_allowed(name,d) else v*np.nan
-        for sign in (1,-1):
-            aligned=lambda x: sign*(x['ema20']-x['ema50'])>0 and sign*(x['close']-x['ema20'])>0
-            other=m.get('1h' if t=='15m' else '4h' if t=='1h' else '1d')
-            momentum=a['rsi14'] is not None and (52<=a['rsi14']<=72 if sign==1 else 28<=a['rsi14']<=48)
-            level=a['resistance20'] if sign==1 else a['support20']; breakout=sign*(entry-level)>0
-            # Trend pullback: recent closed-bar EMA20 test, then reclaim/break of prior bar.
-            # Anchor is a structural level, not reset to the current price.
-            ema=c.ewm(span=20,adjust=False).mean()
-            edge=d.low if sign==1 else d.high
-            trigger=d.high if sign==1 else d.low
-            touched=[i for i in range(len(d)-5,len(d)-1) if sign*(float(edge.iloc[i])-float(ema.iloc[i]))<=.35*atr and sign*(float(c.iloc[i])-float(ema.iloc[i]))>=-1.0*atr]
-            j=touched[-1] if touched else None
-            anchor=float(trigger.iloc[-2])
-            stamp=iso(d.index[-2].to_pydatetime()+timedelta(seconds=seconds[t]))
-            # A closed EMA reclaim with directional follow-through is a distinct pullback entry.
-            pullback=bool(j is not None and sign*(entry-float(ema.iloc[-1]))>0 and sign*(entry-float(c.iloc[-2]))>0 and sign*(entry-float(d.open.iloc[-1]))>0)
-            if pullback and sign*(entry-anchor)<=0:
-                anchor=float(max(ema.iloc[-1],c.iloc[-2]) if sign==1 else min(ema.iloc[-1],c.iloc[-2]))
-            confirmed=bool(j is not None and sign*(entry-anchor)>0 and sign*(entry-float(d.open.iloc[-1]))>0)
-            if j is not None:
-                extreme=float(d.low.iloc[j:].min() if sign==1 else d.high.iloc[j:].max())
-            else:
-                extreme=float(d.low.iloc[-6:].min() if sign==1 else d.high.iloc[-6:].max())
-            if confirmed and j is not None:
-                adverse=sign*edge
-                piv=[k for k in range(max(j,2),len(d)-2) if adverse.iloc[k]<=adverse.iloc[k-2:k+3].min() and adverse.iloc[k]<=adverse.iloc[k+1:].min()]
-                if piv:extreme=float(edge.iloc[piv[-1]])
-            stop=extreme-sign*.3*atr
-            score=4*aligned(a)+2*bool(other and aligned(other))+2*confirmed+2*momentum
-            if aligned(a):add('Trend',t,sign,score,stop,'趋势回调确认、方向及动量评分',confirmed,anchor,stamp)
-            width=a['resistance20']-a['support20']; vol=bool(ratio.iloc[-1]>=2)
-            score=4*breakout+2*(width<=5*atr)+2*vol+2*momentum
-            if breakout:add('Range Breakout',t,sign,score,level-sign*atr,'横盘突破、量能及动量',True,level,iso((d.high if sign==1 else d.low).iloc[-21:-1].idxmax().to_pydatetime()+timedelta(seconds=seconds[t])) if sign==1 else iso(d.low.iloc[-21:-1].idxmin().to_pydatetime()+timedelta(seconds=seconds[t])))
-            # First pivot: two closed bars on each side. Second: early warning,
-            # then two closed bars without a new extreme. No future data.
-            z=d.iloc[-60:]; x=(z.low if sign==1 else -z.high).to_numpy(); n=len(x)
-            q=ratio.iloc[-60:]; raw=v.iloc[-60:]
-            piv=[i for i in range(2,n-2) if x[i]<=min(x[i-2:i]) and x[i]<=min(x[i+1:i+3])]
-            delta=c.diff(); g=delta.clip(lower=0).ewm(alpha=1/14,adjust=False).mean(); loss=(-delta.clip(upper=0)).ewm(alpha=1/14,adjust=False).mean()
-            r=(100-100/(1+g/loss.replace(0,np.nan))).mask((loss==0)&(g>0),100).iloc[-60:]
-            def stamp(k): return iso(z.index[k].to_pydatetime()+timedelta(seconds=seconds[t]))
-            found=False
-            for j in range(n-1,max(1,n-9),-1):
-                if x[j]>min(x[j-2:j]) or (j<n-1 and min(x[j+1:])<x[j]):continue
-                for i in reversed([k for k in piv if 8<=j-k<=40]):
-                    if abs(x[i]-x[j])>abs(x[i])*.005 or x[j]<x[i]-.5*atr:continue
-                    neck=float(z.high.iloc[i+1:j].max() if sign==1 else z.low.iloc[i+1:j].min())
-                    if sign*neck-max(x[i],x[j])<2*atr:continue
-                    # Real approach into BOTH pivots; no flat retests or weekend bridges.
-                    if i<4 or j<4:continue
-                    if t!='1d' and any(z.index[k]-z.index[k-1]!=pd.Timedelta(seconds=seconds[t]) for k in range(i-3,n)):continue
-                    approach=lambda k: max(sign*float(v) for v in z.close.iloc[k-4:k])-x[k]
-                    if min(approach(i),approach(j))<1.5*atr:continue
-                    if sign*(float(z.close.iloc[i+2])-x[i]*sign)<.5*atr:continue
-                    first=q.iloc[max(0,i-2):i+3]; second=q.iloc[max(0,j-2):min(n,j+3)]
-                    if not bool((first>=2).any()):continue
-                    first_peak=float(raw.iloc[max(0,i-2):i+3].max())
-                    second_peak=float(raw.iloc[max(0,j-2):j+1].max())
-                    shrink=bool(second_peak<first_peak)
-                    recovery=sign*entry-x[j]>=.75*atr
-                    reversal=bool((second>=2).any()) and recovery and sign*(entry-float(z.open.iloc[j]))>0
-                    confirmed=n-1-j>=2 and recovery and (shrink or reversal) and sign*(float(z.close.iloc[j+2])-sign*x[j])>=.5*atr
-                    crossed=confirmed and sign*(entry-neck)>0
-                    break_indices=[k for k in range(j+2,n) if sign*(float(z.close.iloc[k])-neck)>0 and sign*(float(z.close.iloc[k-1])-neck)<=0]
-                    break_spike=any(q.iloc[k]>=2 for k in break_indices)
-                    div=bool(sign*(r.iloc[j]-r.iloc[i])>0 and x[j]<=x[i]); hourly=m.get('1h'); turn=bool(hourly and sign*(hourly['close']-hourly['ema20'])>0)
-                    score=8+int(crossed)+.5*div+.5*turn if confirmed else 4
-                    detail=dict(name=name,timeframe=t,direction='Buy' if sign==1 else 'Sell',first_price=float(sign*x[i]),second_price=float(sign*x[j]),first_utc=stamp(i),second_utc=stamp(j),difference_pct=float(100*abs(x[i]-x[j])/abs(x[i])),neckline=neck,first_volume_ratio=float(first.max()),second_volume_ratio=float(second.max()) if pd.notna(second.max()) else None,first_volume_utc=iso(first.idxmax().to_pydatetime()+timedelta(seconds=seconds[t])),breakout_volume_confirmed=bool(break_spike),second_shrinking=shrink,score=score,stage='颈线已突破' if crossed else '结构确认' if confirmed else '疑似第二顶底')
-                    double_alerts.append(detail)
-                    if confirmed:
-                        before=len(candidates)
-                        add('Double Bottom/Top Reversal',t,sign,score,sign*(min(x[i],x[j])-.3*atr),f"第一顶底放量{first.max():.2f}倍；颈线 {neck:.2f}；突破放量={break_spike}",crossed,neck,stamp(i+1+int(np.argmax(z.high.iloc[i+1:j].to_numpy()) if sign==1 else np.argmin(z.low.iloc[i+1:j].to_numpy()))))
-                        if len(candidates)>before:candidates[-1].update(double_pattern=detail)
-                    found=True;break
-                if found:break
-    boll,alerts=boll_events(name,bars)
-    candidates.extend(boll)
-    candidates.sort(key=lambda w:(w['score'],w['setup_ready'],-w['stop_pct']),reverse=True)
-    return candidates,None if candidates else '无8分候选或数据不足/过期',alerts
-
-def track_boll(name,bars,alerts,watches,previous):
-    active={k:dict(v) for k,v in previous.items() if v['name']==name}
-    ended=[]
-    for w in alerts:
-        if w['timeframe'] not in ('4h','1d'):continue
-        k='|'.join(str(w[x]) for x in ('name','direction','timeframe','reference_candle_close_utc'))
-        if name in INDEX_FUTURES or w.get('proxy_source','').startswith('OANDA '):k+='|'+w.get('proxy_source','unknown')
-        active.setdefault(k,{**w,'status':'等待第二根收盘反转'})
-    # Recover the immediately preceding trigger when upgrading after confirmation.
-    for w in watches:
-        t=w['timeframe']
-        if w['mode']!='BOLL Reversal' or t not in ('4h','1d'):continue
-        d=bars.get(t)
-        if d is None or len(d)<2:continue
-        stamp=iso(d.index[-2].to_pydatetime()+timedelta(seconds=14400 if t=='4h' else 86400))
-        k='|'.join((name,w['direction'],t,stamp))
-        if name in INDEX_FUTURES or w.get('proxy_source','').startswith('OANDA '):k+='|'+w.get('proxy_source','unknown')
-        a=active.setdefault(k,dict(name=name,direction=w['direction'],timeframe=t,reference_candle_close_utc=stamp,trigger_low=float(d.low.iloc[-2]),trigger_high=float(d.high.iloc[-2])))
-        a.update(status='反转已确认',score=w['score'],tp1=w.get('original_targets',[w['reference_tp1'],w['reference_tp2']])[0],tp2=w.get('original_targets',[w['reference_tp1'],w['reference_tp2']])[1],confirmed_utc=w['reference_candle_close_utc'])
-    for k,a in list(active.items()):
-        start=pd.Timestamp(a['reference_candle_close_utc'])
-        sign=1 if a['direction']=='Buy' else -1
-        edge=a['trigger_low'] if sign==1 else a['trigger_high']
-        # Inspect all available closed bars after the trigger, not just latest close.
-        chunks=[d.loc[d.index>=start] for d in bars.values() if d is not None]
-        broken=any((d.low<edge).any() if sign==1 else (d.high>edge).any() for d in chunks)
-        if broken:
-            ended.append({**a,'status':'失效：突破触发K线极值'});del active[k];continue
-        a['data_unverified']=not any(not d.empty for d in chunks)
-        if a.get('confirmed_utc'):
-            after=pd.Timestamp(a['confirmed_utc'])
-            for target in ('tp1','tp2'):
-                if a.get(target) is not None and any(((d.loc[d.index>=after].high>=a[target]).any() if sign==1 else (d.loc[d.index>=after].low<=a[target]).any()) for d in chunks):
-                    a[target+'_hit']=True
-    return active,ended
-
 def oanda_quote(source):
     token=os.getenv('OANDA_API_TOKEN'); account=os.getenv('OANDA_ACCOUNT_ID')
     if not token or not account:return None,'OANDA credentials not configured'
@@ -431,7 +229,7 @@ def oanda_quote(source):
         bid=float(x['bids'][0]['price']); ask=float(x['asks'][0]['price'])
         stamp=pd.Timestamp(x['time']); age=(pd.Timestamp.now(tz='UTC')-stamp).total_seconds()
         if not (0<bid<=ask and -5<=age<=300):return None,'OANDA invalid or stale price'
-        return dict(price=(bid+ask)/2,bid=bid,ask=ask,utc=stamp.isoformat(),source=source,delay_unknown=True),None
+        return dict(price=(bid+ask)/2,bid=bid,ask=ask,utc=stamp.isoformat(),source=source,delay_unknown=True,delayed=False,age_seconds=max(0.,age)),None
     except (requests.RequestException,ValueError,KeyError,IndexError,TypeError):return None,'OANDA pricing request or parse failure'
 
 def latest_quote(name, symbol, source):
@@ -466,358 +264,1892 @@ def latest_quote(name, symbol, source):
             else:return None
         age=(pd.Timestamp.now(tz='UTC')-stamp).total_seconds()
         if not np.isfinite(price) or price<=0 or not -5<=age<=2100:return None
-        return dict(price=price,utc=stamp.isoformat(),source=source,delay_unknown=True,age_seconds=max(0,age),delayed=age>300)
+        quote_data=dict(price=price,utc=stamp.isoformat(),source=source,delay_unknown=True,age_seconds=max(0,age),delayed=age>300)
+        if symbol is None and obj.get('bid') and obj.get('ask'):
+            quote_data.update(bid=float(obj['bid']),ask=float(obj['ask']))
+        return quote_data
     except (KeyError,TypeError,ValueError,IndexError):return None
 
+def prepare(df):
+    """Only backward-looking features. They may be computed once before slicing a replay."""
+    if '_adx' in df or df.empty:
+        return df
+    d=df.copy()
+    c,h,l=d.close,d.high,d.low
+    tr=pd.concat([h-l,(h-c.shift()).abs(),(l-c.shift()).abs()],axis=1).max(axis=1)
+    def smooth(x):
+        return x.ewm(alpha=1/14,min_periods=14,adjust=False).mean()
+    atr=smooth(tr)
+    pos,neg=h.diff(),-l.diff()
+    a=smooth(pos.where((pos>neg)&(pos>0),0.))
+    b=smooth(neg.where((neg>pos)&(neg>0),0.))
+    d['_adx']=smooth(100*(a-b).abs()/(a+b).replace(0,np.nan))
+    up=smooth(c.diff().clip(lower=0))
+    down=smooth(-c.diff().clip(upper=0))
+    d['_rsi']=(100*up/(up+down).replace(0,np.nan)).fillna(50)
+    d['_atr']=atr
+    d['_ema20']=c.ewm(span=20,adjust=False).mean()
+    d['_ema50']=c.ewm(span=50,adjust=False).mean()
+    d['_low20']=l.shift().rolling(20).min()
+    d['_high20']=h.shift().rolling(20).max()
+    v=d.get('volume',pd.Series(np.nan,index=d.index))
+    d['_volume_ratio']=v/v.shift().rolling(20).mean().replace(0,np.nan)
+    return d
 
-def reprice_candidate(w,q,bars=None):
-    # Preserve closed-candle evidence and fixed technical stops/targets.
-    w['signal_candle_price']=w.get('reference_price')
+
+def metrics(df):
+    if df is None or len(df)<60:
+        return None
+    d=prepare(df)
+    v=d.iloc[-1]
+    return dict(close=float(v['close']),ema20=float(v['_ema20']),ema50=float(v['_ema50']),
+                rsi14=float(v['_rsi']),atr14=float(v['_atr']),support20=float(v['_low20']),
+                resistance20=float(v['_high20']),bars=len(d),
+                adx14=float(v['_adx']) if pd.notna(v['_adx']) else None)
+
+
+# Settings are research defaults. Costs are round-trip scenarios, not broker quotes.
+PROFILES={
+    'gold': dict(chase=.55,stretch=1.35,volume=1.25,adx=25),
+    'btc': dict(chase=.65,stretch=1.5,volume=1.4,adx=27),
+    'nasdaq': dict(chase=.50,stretch=1.25,volume=1.3,adx=26),
+    'default':dict(chase=.60,stretch=1.4,volume=1.3,adx=25)
+}
+
+
+def profile(name):
+    if name in ('Gold - Cash','XAUUSD','XAUUSDT','GC=F'):
+        return 'gold'
+    if name.startswith(('Bitcoin','BTC')):
+        return 'btc'
+    if name in ('US NDAQ 100 - Cash','NAS100','NDX','NQ=F','QQQ','QQQUSDT'):
+        return 'nasdaq'
+    return 'default'
+
+
+# News rules are conservative policy defaults in minutes, not trading guarantees.
+# A normal Fed press conference starts 30 minutes after the decision. Align its
+# block with the main decision and merge same-time duplicate releases.
+NEWS_KINDS={
+    'nfp':('美国非农就业 NFP',60,60),
+    'fomc':('FOMC 利率决议',120,120),
+    'presser':('FOMC 发布会',150,90),
+    'minutes':('FOMC 会议纪要',60,60),
+    'cpi':('美国 CPI',60,60),
+    'pce':('美国 PCE',60,60),
+    'other':('',30,30),
+}
+NEWS_AHEAD_HOURS=30
+NEWS_ZONE='Pacific/Auckland'
+# Official 2027 planning dates in New York. Only a supplement to the weekly feed.
+# https://www.bls.gov/schedule/news_release/empsit.htm
+# https://www.federalreserve.gov/newsevents/pressreleases/monetary20250905a.htm
+PLANNING_DATES={
+    'nfp':('08:30','01-08 02-05 03-05 04-02 05-07 06-04 07-02 08-06 09-03 10-08 11-05 12-03'),
+    'fomc':('14:00','01-27 03-17 04-28 06-09 07-28 09-15 10-27 12-08')
+}
+
+
+def news_kind(country,title):
+    if country!='USD':
+        return 'other'
+    t=''.join(ch for ch in str(title).lower() if ch.isalnum())
+    if ('fomc' in t or '美联储' in t) and ('minutes' in t or '纪要' in t):
+        return 'minutes'
+    if 'adp' not in t and any(x in t for x in ('nonfarm','nfp','employmentsituation','非农')):
+        return 'nfp'
+    if ('fomc' in t or '美联储' in t or 'fed' in t) and any(x in t for x in ('pressconference','发布会','记者会')):
+        return 'presser'
+    if (t=='fomc' or any(x in t for x in ('federalfundsrate','fedinterestratedecision',
+            'fedratedecision','fomcstatement','fomcrate','fomcdecision','fomcmonetarypolicy',
+            'fomceconomicprojections','美联储利率决议','fomc利率决议'))):
+        return 'fomc'
+    if 'cpi' in t or 'consumerpriceindex' in t:
+        return 'cpi'
+    if 'pce' in t or 'personalconsumptionexpenditures' in t:
+        return 'pce'
+    return 'other'
+
+
+def event_book(rows,start,end,source):
+    events=set()
+    begin,finish=pd.Timestamp(start),pd.Timestamp(end)
+    if any(pd.isna(x) or x.tzinfo is None for x in (begin,finish)) or begin>=finish:
+        raise ValueError('经济日历范围或时区异常')
+    for row in rows:
+        title=' '.join(str(row['title']).split())[:100]
+        country=str(row['country']).strip().upper()
+        if not title or len(country)!=3:
+            raise ValueError('经济事件格式异常')
+        if (str(row.get('impact','High')).strip().lower() not in ('high','重大','高')
+                and news_kind(country,title) not in ('fomc','presser','minutes','nfp')):
+            continue
+        stamp=pd.Timestamp(row['date'])
+        if pd.isna(stamp) or stamp.tzinfo is None:
+            raise ValueError('事件须有明确时区')
+        if begin<=stamp<finish:
+            events.add((iso(stamp),country,title))
+    return dict(ok=True,events=[list(x) for x in sorted(events)],start=iso(begin),end=iso(finish),source=source)
+
+
+def local_book(path):
+    try:
+        obj=json.loads(Path(path).read_text(encoding='utf-8-sig'))
+        if not isinstance(obj['events'],list):
+            raise ValueError()
+        return event_book(obj['events'],obj['start'],obj['end'],'local')
+    except (ValueError,TypeError,KeyError,OSError,AttributeError,OverflowError):
+        return dict(ok=False,events=[],source='local')
+
+
+def get_calendar(state,now):
+    if os.getenv('VC_EVENTS_FILE'):
+        book=local_book(os.environ['VC_EVENTS_FILE'])
+        if book['ok'] and not utc(book['start'])<=now<utc(book['end']):
+            book['ok']=False
+        return book
+    cache=state.get('event_cache',{})
+    if cache.get('ok') and 0<=(now-utc(cache['fetched'])).total_seconds()<3600 and now<utc(cache['end']):
+        return copy.deepcopy(cache)
+    east=now.tz_convert('America/New_York')
+    sun=east.date()-timedelta(days=(east.weekday()+1)%7)
+    start=pd.Timestamp(sun,tz='America/New_York')
+    end=pd.Timestamp(sun+timedelta(days=7),tz='America/New_York')
+    try:
+        r=S.get('https://nfs.faireconomy.media/ff_calendar_thisweek.json',timeout=6)
+        r.raise_for_status()
+        rows=r.json()
+        if not isinstance(rows,list) or not rows or not any(start<=utc(x['date'])<end for x in rows):
+            raise ValueError('missing current calendar')
+        book=event_book(rows,start,end,'Forex Factory')
+        book['fetched']=iso(now)
+        state['event_cache']=copy.deepcopy(book)
+        return book
+    except (ValueError,TypeError,KeyError,AttributeError,OverflowError,requests.RequestException):
+        return dict(ok=False,events=copy.deepcopy(cache.get('events',[])),source='unavailable')
+
+
+def planned_calendar(book,now):
+    """Use the current feed in preference to tentative dates. Never clear an outage."""
+    book=copy.deepcopy(book)
+    if book.get('source') not in ('Forex Factory','unavailable'):
+        return book
+    rows=book.setdefault('events',[])
+    for kind,(hour,days) in PLANNING_DATES.items():
+        for day in days.split():
+            dt=pd.Timestamp('2027-'+day+' '+hour,tz='America/New_York')
+            if abs(now-dt)>pd.Timedelta(days=3):
+                continue
+            if any(news_kind(cc,title)==kind and abs(utc(t)-dt)<pd.Timedelta(days=5) for t,cc,title in rows):
+                continue
+            rows.append([iso(dt),'USD',NEWS_KINDS[kind][0]+'（预定，待核实）'])
+    book['events']=sorted(rows)
+    return book
+
+
+def market_codes(name):
+    codes={'USD'}
+    if name.startswith('Germany'): codes.add('EUR')
+    if name.startswith('Hong Kong'): codes.update(['CNY','HKD'])
+    if name=='NZD/USD': codes.add('NZD')
+    return codes
+
+
+def windows(book):
+    # Collapse publications sharing a time/currency. Never shorten an overlapping pause.
+    groups={}
+    for stamp,cc,title in book.get('events',[]):
+        kind=news_kind(cc,title)
+        caption,pre,post=NEWS_KINDS[kind]
+        key=(stamp,cc)
+        dt=utc(stamp)
+        label=caption or title
+        if caption and '待核实' in title:
+            label+='（预定）'
+        start,stop=dt-pd.Timedelta(minutes=pre),dt+pd.Timedelta(minutes=post)
+        info=groups.setdefault(key,dict(time=dt,cc=cc,start=start,stop=stop,names=[]))
+        info['start']=min(info['start'],start)
+        info['stop']=max(info['stop'],stop)
+        if label not in info['names']:
+            info['names'].append(label)
+    result=sorted(groups.values(),key=lambda r:r['time'])
+    # A decision and its press conference are one risk window and one advance notice.
+    collapsed=[]
+    for item in result:
+        if item['cc']=='USD' and item['names']==[NEWS_KINDS['presser'][0]]:
+            prior=next((r for r in reversed(collapsed) if r['cc']=='USD' and
+                        any(n.startswith(NEWS_KINDS['fomc'][0]) for n in r['names'])
+                        and item['time']-r['time']<=pd.Timedelta(minutes=90)),None)
+            if prior is not None:
+                prior['names'].append('发布会 '+nz(item['time'])+' NZ')
+                prior['start']=min(prior['start'],item['start'])
+                prior['stop']=max(prior['stop'],item['stop'])
+                continue
+        collapsed.append(item)
+    for item in collapsed:
+        item['title']=' / '.join(item['names'])
+    return collapsed
+
+
+def block_event(name,now,book):
+    if book.get('skip_history'):
+        return ''
+    if not book.get('ok'):
+        return '重大事件日历未核实，暂停新计划'
+    # Near weekly boundaries the available feed may omit a pre/post window.
+    margin=pd.Timedelta(minutes=150)
+    if now-margin<utc(book['start']) or now+margin>=utc(book['end']):
+        return '事件日历未覆盖完整保护窗口，暂停新计划'
+    codes=market_codes(name)
+    active=[x for x in windows(book) if x['cc'] in codes and x['start']<=now<=x['stop']]
+    if not active:
+        return ''
+    until=max(x['stop'] for x in active)
+    return ' / '.join(dict.fromkeys(x['cc']+' '+x['title'] for x in active))+' ｜ 暂停新增至 '+nz(until)+' NZ（含）'
+
+
+def news_alerts(book,state,now):
+    """One early notice per currency/release instant, then every NZ-date report."""
+    now=utc(now)
+    day=now.tz_convert(NEWS_ZONE).date()
+    seen=state.get('news_seen',{})
+    seen={k:t for k,t in seen.items() if utc(t)>now-pd.Timedelta(days=8)}
+    rows=[]
+    for x in windows(book):
+        when,cc=x['time'],x['cc']
+        if cc not in ('USD','EUR','HKD','CNY'):
+            continue
+        key=cc+'|'+iso(when)
+        same_day=when.tz_convert(NEWS_ZONE).date()==day
+        active=x['start']<=now<=x['stop']
+        prior=now<when<=now+pd.Timedelta(hours=NEWS_AHEAD_HOURS)
+        if active:
+            stage='暂停新入场'
+        elif same_day:
+            stage='今日预警' if now<when else '今日已过保护时段'
+        elif prior and key not in seen:
+            stage='提前预警' if when-now>=pd.Timedelta(hours=24) else '补发预警'
+        else:
+            continue
+        seen[key]=iso(when)
+        scope={'USD':'全部8个品种','EUR':'德指','HKD':'恒生','CNY':'恒生'}[cc]
+        prefix='⚠️' if not active else '⛔'
+        text=(f"{prefix} {stage} ｜ {cc} {x['title']} ｜ {nz(when)} NZ"
+              f"\n{scope}暂停新增 {nz(x['start'])} 至 {nz(x['stop'])}（含）")
+        if not book.get('ok'):
+            text+=' · 日历未核实'
+        rows.append(dict(id=key,title=x['title'],stage=stage,scope=scope,text=text,
+                         event_utc=iso(when),pause_utc=iso(x['start']),until_utc=iso(x['stop'])))
+    state['news_seen']=seen
+    return rows
+
+
+def boll_events(name,bars,now=None):
+    now=utc(now)
+    candidates=[]; alerts=[]
+    seconds={**TF,'4h':14400}
+    for t,d in bars.items():
+        d=d.iloc[-160:]
+        if len(d)<28:continue
+        end=d.index[-1].to_pydatetime()+timedelta(seconds=seconds[t])
+        # Only report recent closed bars, not historical weekend repeats.
+        if not 0 <= (now-end).total_seconds() < seconds[t]:continue
+        c=d.close; mid=c.rolling(26).mean(); sd=c.rolling(26).std(ddof=0)
+        tr=pd.concat([d.high-d.low,(d.high-c.shift()).abs(),(d.low-c.shift()).abs()],axis=1).max(axis=1)
+        atr=float(tr.ewm(alpha=1/14,adjust=False,min_periods=14).mean().iloc[-1])
+        if not np.isfinite(atr) or atr<=0:continue
+        delta=c.diff(); g=delta.clip(lower=0).ewm(alpha=1/14,adjust=False,min_periods=14).mean(); loss=(-delta.clip(upper=0)).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
+        rsi=(100-100/(1+g/loss.replace(0,np.nan))).mask((loss==0)&(g>0),100).mask((g==0)&(loss>0),0)
+        v=d.get('volume',pd.Series(np.nan,index=d.index)); ratio=v/v.shift().rolling(20,min_periods=20).mean().replace(0,np.nan)
+        if not volume_allowed(name,d):ratio=ratio*np.nan
+        for sign in (1,-1):
+            band=mid-sign*2*sd; outside=d.high<band if sign==1 else d.low>band
+            direction='Buy' if sign==1 else 'Sell'; entry=float(c.iloc[-1]); stamp=iso(end)
+            if bool(outside.iloc[-1]) and not bool(outside.iloc[-2]):
+                alerts.append(dict(
+                    name=name, timeframe=t, direction=direction, reference_price=entry,
+                    reference_candle_close_utc=stamp, trigger_low=float(d.low.iloc[-1]),
+                    trigger_high=float(d.high.iloc[-1]), score=5, reason='第一根整根出轨；等待下一根收盘反转'))
+            if not bool(outside.iloc[-2]) or bool(outside.iloc[-3]):continue
+            # Do not bridge missing/inactive sessions as if adjacent intraday bars.
+            if not adjacent(name,t,d.index[-2],d.index[-1],d): continue
+            o=float(d.open.iloc[-1]); h=float(d.high.iloc[-1]); l=float(d.low.iloc[-1]); body=abs(entry-o)
+            wick=min(o,entry)-l if sign==1 else h-max(o,entry)
+            spike=bool(ratio.iloc[-1]>=2 or ratio.iloc[-2]>=2)
+            back=sign*(entry-float(band.iloc[-1]))>=0
+            reversal=sign*(entry-o)>0 and (wick>=max(body,.1*atr) or spike or back or sign*(entry-float(c.iloc[-2]))>0)
+            # The first extreme is the same invalidation boundary used by the tracker.
+            adverse=float(d.low.iloc[-2])-l if sign==1 else h-float(d.high.iloc[-2])
+            if not reversal or adverse>0:continue
+            extreme=bool((rsi.iloc[-2:]<30).any() if sign==1 else (rsi.iloc[-2:]>70).any())
+            points={'outside':5,'reversal':3,'volume':int(spike),'rsi':int(extreme)}
+            score=sum(points.values())
+            stop=float(d.low.iloc[-2:].min()-.3*atr if sign==1 else d.high.iloc[-2:].max()+.3*atr)
+            risk=sign*(entry-stop); tp1=float(mid.iloc[-1]); tp2=float((mid+sign*2*sd).iloc[-1]);
+            if risk<=0 or min(entry,stop,tp1,tp2)<=0:continue
+            rr1=sign*(tp1-entry)/risk; rr2=sign*(tp2-entry)/risk
+            chase=abs(entry-float(c.iloc[-2]))/atr
+            obstacle=float(d.high.iloc[-21:-2].max() if sign==1 else d.low.iloc[-21:-2].min())
+            blocked=0<sign*(obstacle-entry)<2*risk
+            ready=rr1>=2 and rr2>=rr1 and chase<=1 and risk<=4*atr and not blocked
+            candidates.append(dict(
+                mode='BOLL Reversal', score_parts=points,
+                trigger_utc=iso(d.index[-2]+pd.Timedelta(seconds=seconds[t])),
+                boll_chase_anchor=float(c.iloc[-2]), boll_chase_distance=atr, timeframe=t,
+                direction=direction, score=float(score),
+                reason=f'整根出轨5＋第二根反转3＋放量{int(spike)}＋RSI极端{int(extreme)}',
+                confirmation='第二根已收盘；核对CMC及成本', reference_candle_close_utc=stamp,
+                reference_price=entry, proxy_only=True, setup_ready=bool(ready),
+                risk_note=f'距离首根收盘 {chase:.2f} ATR；近端阻力/支撑挡住2R={blocked}；中轨2R达标={rr1>=2}；轨道为当前快照，会移动',
+                reference_entry=entry, reference_stop=stop, reference_tp1=tp1, reference_tp2=tp2,
+                rr_tp1=float(rr1), rr_tp2=float(rr2), stop_pct=100*risk/entry))
+    return candidates,alerts
+
+def structural_targets(fresh,t,sign,entry,atr):
+    """Confirmed pivots only; score prominence, repeated tests and higher timeframe."""
+    order=['15m','1h','4h','1d']; base=order.index(t)
+    pivots=[]
+    for ft,frame in fresh.items():
+        rank=order.index(ft)-base
+        if rank not in ((0,1,2) if t=='15m' else (0,1)):continue
+        frame=frame.iloc[-120:]; local=metrics(frame)['atr14']
+        if not np.isfinite(local) or local<=0:continue
+        s=sign*(frame.high if sign==1 else frame.low).to_numpy()
+        win=np.lib.stride_tricks.sliding_window_view(s,7)
+        for i in np.flatnonzero((win[:,3]>sign*entry)&(win[:,3]>=win.max(axis=1))):
+            v=s[i+3]
+            prom=min(v-win[i,:3].min(),v-win[i,4:].min())/local
+            pivots.append((float(v-sign*entry),rank,float(prom),int(i)+3,ft))
+    groups=[]
+    for item in sorted(pivots):
+        if not groups or item[0]-groups[-1][0][0]>.35*atr:groups.append([item])
+        else:groups[-1].append(item)
+    major=[]; minor=[]
+    for group in groups:
+        tests=[]
+        for item in group:
+            if not any(item[4]==q[4] and abs(item[3]-q[3])<6 for q in tests):tests.append(item)
+        # For 15m entries, distinguish short-term pivots from major higher-timeframe structure.
+        if t=='15m':
+            strong=any((q[1]>=1 and q[2]>=1.0) or (q[1]==2 and q[2]>=.5) or (q[1]==0 and q[2]>=2.0) for q in group) or any(q[1]>=1 and sum(x[4]==q[4] for x in tests)>=2 for q in tests)
+        else:
+            strong=any(q[2]>=1.0 or (q[1]==1 and q[2]>=.5) for q in group) or any(sum(x[4]==q[4] for x in tests)>=2 for q in tests)
+        (major if strong else minor).append(entry+sign*group[0][0])
+    return major,minor
+
+
+def evaluate(name,bars, double_alerts=None,now=None,only=None):
+    now=utc(now)
+    if double_alerts is None: double_alerts=[]
+    candidates=[]
+    seconds={**TF,'4h':14400}
+    fresh={t:d for t,d in bars.items() if len(d)>=60 and fresh_bar(d,t,now)}
+    m={t:metrics(d) for t,d in fresh.items()}
+    # Volume is not reliable on cash indices or indicative FX.
+    def add(mode,t,sign,points,stop,reason,ready,anchor,anchor_time=None):
+        score=sum(points.values())
+        # Rescore all structurally eligible patterns under the V6.1 rules.
+        a=m[t]; entry=a['close']; atr=a['atr14']; risk=sign*(entry-stop)
+        if not np.isfinite(risk) or risk<=0 or entry<=0:return
+        # Prefer actual known resistance/support before theoretical R targets.
+        offset=sign*(entry-anchor)/atr
+        chase=max(0.,offset)
+        limit={'Trend':.75,'Range Breakout':.75,'Double Bottom/Top Reversal':1.0}.get(mode,1.)
+        structure_ready=bool(ready)
+        # A favorable price is not a chase, but must still pass structure confirmation.
+        # Actual historical swing levels, never manufacture fixed-R targets.
+        distinct,minor=structural_targets(fresh,t,sign,entry,atr)
+        target=distinct[0] if distinct else None
+        target2=distinct[1] if len(distinct)>1 else None
+        near_minor=next((v for v in minor if target is None or sign*(v-target)<0),None)
+        rr1=sign*(target-entry)/risk if target is not None else 0.
+        rr2=sign*(target2-entry)/risk if target2 is not None else 0.
+        blocked=bool(target is not None and rr1<2)
+        counter=False
+        ready=bool(ready and chase<=limit and risk<=4*atr and rr1>=2 and not counter and stop>0)
+        if stop<=0:return
+        candidates.append(dict(
+            mode=mode, score_parts=points, timeframe=t, direction='Buy' if sign==1 else 'Sell',
+            score=float(score), reason=reason, confirmation='核对CMC报价、点差、交易时段及事件；结构目标须验证',
+            reference_candle_close_utc=iso(fresh[t].index[-1].to_pydatetime()+timedelta(seconds=seconds[t])),
+            reference_price=entry, proxy_only=True, setup_ready=ready, trigger_price=float(anchor),
+            trigger_utc=anchor_time, atr=float(atr), distance_atr=float(offset),
+            distance_limit=limit, structure_ready=structure_ready, countertrend=counter,
+            risk_atr=float(risk/atr),
+            risk_note=f'距离参考触发点 {chase:.2f} ATR；近端阻力/支撑挡住2R={blocked}；'+('逆向反弹或回调尚未结束；' if counter else '')+('真实技术目标未核实' if target is None else '历史结构目标'),
+            reference_entry=entry, reference_stop=float(stop), minor_obstacle=near_minor,
+            intermediate_levels=[v for v in minor if target is None or sign*(v-target)<0],
+            reference_tp1=target, reference_tp2=target2, rr_tp1=float(rr1), rr_tp2=float(rr2),
+            stop_pct=100*risk/entry))
+    for t,d in fresh.items():
+        if t not in ('1h','4h') or (only is not None and t not in only):continue
+        d=d.iloc[-160:]
+        a=m[t]; atr=a['atr14']; entry=a['close']
+        if not np.isfinite(atr) or atr<=0:continue
+        c=d.close
+        v=d.get('volume',pd.Series(np.nan,index=d.index)); ratio=v/v.shift().rolling(20,min_periods=20).mean().replace(0,np.nan) if volume_allowed(name,d) else v*np.nan
+        for sign in (1,-1):
+            aligned=lambda x: sign*(x['ema20']-x['ema50'])>0 and sign*(x['close']-x['ema20'])>0
+            other=m.get('1h' if t=='15m' else '4h' if t=='1h' else '1d')
+            momentum=a['rsi14'] is not None and (52<=a['rsi14']<=72 if sign==1 else 28<=a['rsi14']<=48)
+            # Trend pullback: recent closed-bar EMA20 test, then reclaim/break of prior bar.
+            # Anchor is a structural level, not reset to the current price.
+            ema=d['_ema20'] if '_ema20' in d else c.ewm(span=20,adjust=False).mean()
+            edge=d.low if sign==1 else d.high
+            trigger=d.high if sign==1 else d.low
+            touched=[i for i in range(len(d)-5,len(d)-1) if sign*(float(edge.iloc[i])-float(ema.iloc[i]))<=.35*atr and sign*(float(c.iloc[i])-float(ema.iloc[i]))>=-1.0*atr]
+            j=touched[-1] if touched else None
+            anchor=float(trigger.iloc[-2])
+            stamp=iso(d.index[-2].to_pydatetime()+timedelta(seconds=seconds[t]))
+            # A closed EMA reclaim with directional follow-through is a distinct pullback entry.
+            pullback=bool(j is not None and sign*(entry-float(ema.iloc[-1]))>0 and sign*(entry-float(c.iloc[-2]))>0 and sign*(entry-float(d.open.iloc[-1]))>0)
+            if pullback and sign*(entry-anchor)<=0:
+                anchor=float(max(ema.iloc[-1],c.iloc[-2]) if sign==1 else min(ema.iloc[-1],c.iloc[-2]))
+            confirmed=bool(j is not None and sign*(entry-anchor)>0 and sign*(entry-float(d.open.iloc[-1]))>0)
+            if j is not None:
+                extreme=float(d.low.iloc[j:].min() if sign==1 else d.high.iloc[j:].max())
+            else:
+                extreme=float(d.low.iloc[-6:].min() if sign==1 else d.high.iloc[-6:].max())
+            if confirmed and j is not None:
+                adverse=sign*edge
+                piv=[k for k in range(max(j,2),len(d)-2) if adverse.iloc[k]<=adverse.iloc[k-2:k+3].min() and adverse.iloc[k]<=adverse.iloc[k+1:].min()]
+                if piv:extreme=float(edge.iloc[piv[-1]])
+            stop=extreme-sign*.3*atr
+            points={'alignment':4*int(aligned(a)), 'higher':2*int(bool(other and aligned(other))), 'pullback':2*int(confirmed), 'momentum':2*int(momentum)}
+            if aligned(a) and confirmed:add('Trend',t,sign,points,stop,'趋势回调确认、方向及动量评分',confirmed,anchor,stamp)
+            # Freeze the range before the breakout. Require a second close outside.
+            # The rolling 20-bar high/low must not move with the confirmation bar.
+            for lag in (1,):
+                k=len(d)-1-lag
+                if not adjacent(name,t,d.index[k-1],d.index[k],d):
+                    continue
+                if lag and not adjacent(name,t,d.index[k],d.index[-1],d):
+                    continue
+                top=float(d.high.iloc[k-20:k].max())
+                bottom=float(d.low.iloc[k-20:k].min())
+                limit_price=top if sign==1 else bottom
+                if sign*(float(c.iloc[k])-limit_price)<=0:
+                    continue
+                if sign*(entry-limit_price)<=0:
+                    continue
+                base=metrics(d.iloc[:k+1]) if lag else a
+                if not base or base['atr14']<=0:
+                    continue
+                original_atr=base['atr14']
+                rsi=base['rsi14']
+                impulse=rsi is not None and (52<=rsi<=72 if sign==1 else 28<=rsi<=48)
+                parts={'breakout':4,'compression':2*int(top-bottom<=5*original_atr),
+                       'volume':2*int(ratio.iloc[k]>=2),'momentum':2*int(impulse)}
+                # Confirmation requires a test of the broken level, not a second spike.
+                test=float(d.low.iloc[-1] if sign==1 else d.high.iloc[-1])
+                if not -.35 <= sign*(test-limit_price)/original_atr <= .35:
+                    continue
+                add('Range Breakout',t,sign,parts,limit_price-sign*original_atr,
+                    '突破后第二根收稳' if lag else '等待下一根收盘守住突破位',
+                    bool(lag),limit_price,iso(d.index[k]+timedelta(seconds=seconds[t])))
+                break
+            # First pivot: two closed bars on each side. Second: early warning,
+            # then two closed bars without a new extreme. No future data.
+            z=d.iloc[-60:]; x=(z.low if sign==1 else -z.high).to_numpy(); n=len(x)
+            q=ratio.iloc[-60:]; raw=v.iloc[-60:]
+            piv=[i for i in range(2,n-2) if x[i]<=min(x[i-2:i]) and x[i]<=min(x[i+1:i+3])]
+            delta=c.diff(); g=delta.clip(lower=0).ewm(alpha=1/14,adjust=False).mean(); loss=(-delta.clip(upper=0)).ewm(alpha=1/14,adjust=False).mean()
+            r=(100-100/(1+g/loss.replace(0,np.nan))).mask((loss==0)&(g>0),100).iloc[-60:]
+            def stamp(k): return iso(z.index[k].to_pydatetime()+timedelta(seconds=seconds[t]))
+            found=False
+            for j in range(n-1,max(1,n-9),-1):
+                if x[j]>min(x[j-2:j]) or (j<n-1 and min(x[j+1:])<x[j]):continue
+                for i in reversed([k for k in piv if 8<=j-k<=40]):
+                    if abs(x[i]-x[j])>abs(x[i])*.005 or x[j]<x[i]-.5*atr:continue
+                    neck=float(z.high.iloc[i+1:j].max() if sign==1 else z.low.iloc[i+1:j].min())
+                    if sign*neck-max(x[i],x[j])<2*atr:continue
+                    # Real approach into BOTH pivots; no flat retests or weekend bridges.
+                    if i<4 or j<4:continue
+                    if any(not adjacent(name,t,z.index[k-1],z.index[k],d) for k in range(i-3,n)):continue
+                    approach=lambda k: max(sign*float(v) for v in z.close.iloc[k-4:k])-x[k]
+                    if min(approach(i),approach(j))<1.5*atr:continue
+                    if sign*(float(z.close.iloc[i+2])-x[i]*sign)<.5*atr:continue
+                    first=q.iloc[max(0,i-2):i+3]; second=q.iloc[max(0,j-2):min(n,j+3)]
+                    if not bool((first>=2).any()):continue
+                    first_peak=float(raw.iloc[max(0,i-2):i+3].max())
+                    second_peak=float(raw.iloc[max(0,j-2):j+1].max())
+                    shrink=bool(second_peak<first_peak)
+                    recovery=sign*entry-x[j]>=.75*atr
+                    reversal=bool((second>=2).any()) and recovery and sign*(entry-float(z.open.iloc[j]))>0
+                    confirmed=n-1-j>=2 and recovery and (shrink or reversal) and sign*(float(z.close.iloc[j+2])-sign*x[j])>=.5*atr
+                    crossed=confirmed and sign*(entry-neck)>0
+                    break_indices=[k for k in range(j+2,n) if sign*(float(z.close.iloc[k])-neck)>0 and sign*(float(z.close.iloc[k-1])-neck)<=0]
+                    break_spike=any(q.iloc[k]>=2 for k in break_indices)
+                    div=bool(sign*(r.iloc[j]-r.iloc[i])>0 and x[j]<=x[i]); hourly=m.get('1h'); turn=bool(hourly and sign*(hourly['close']-hourly['ema20'])>0)
+                    points={'structure':8 if confirmed else 4,'neckline':int(crossed),'divergence':.5*int(div),'hourly':.5*int(turn)}
+                    score=sum(points.values()) if confirmed else 4
+                    detail=dict(
+                        name=name, timeframe=t, direction='Buy' if sign==1 else 'Sell',
+                        first_price=float(sign*x[i]), second_price=float(sign*x[j]),
+                        first_utc=stamp(i), second_utc=stamp(j),
+                        difference_pct=float(100*abs(x[i]-x[j])/abs(x[i])), neckline=neck,
+                        first_volume_ratio=float(first.max()),
+                        second_volume_ratio=float(second.max()) if pd.notna(second.max()) else None,
+                        first_volume_utc=iso(first.idxmax().to_pydatetime()+timedelta(seconds=seconds[t])),
+                        breakout_volume_confirmed=bool(break_spike), second_shrinking=shrink,
+                        score=score,
+                        stage='颈线已突破' if crossed else '结构确认' if confirmed else '疑似第二顶底')
+                    double_alerts.append(detail)
+                    if confirmed:
+                        before=len(candidates)
+                        add('Double Bottom/Top Reversal',t,sign,points,sign*(min(x[i],x[j])-.3*atr),f"第一顶底放量{first.max():.2f}倍；颈线 {neck:.2f}；突破放量={break_spike}",crossed,neck,stamp(i+1+int(np.argmax(z.high.iloc[i+1:j].to_numpy()) if sign==1 else np.argmin(z.low.iloc[i+1:j].to_numpy()))))
+                        if len(candidates)>before:candidates[-1].update(double_pattern=detail)
+                    found=True;break
+                if found:break
+    boll,alerts=boll_events(name,{t:d for t,d in bars.items() if t in ('1h','4h') and (only is None or t in only)},now)
+    candidates.extend(boll)
+    candidates.sort(key=lambda w:(w['score'],w['setup_ready'],-w['stop_pct']),reverse=True)
+    for w in candidates:
+        w['pattern_points']=w.pop('score_parts')
+        w['room_at_close']=w['rr_tp1']>=2 and '挡住2R=True' not in w.get('risk_note','')
+        w['pattern_ok']=w.get('structure_ready',True)
+    return candidates,None if candidates else '无候选形态或数据不足/过期',alerts
+
+def resolve_conflicts(watches, details=()):
+    """Retain weaker opposing setups for risk checks only."""
+    out=[]
+    groups={}
+    for w in watches:
+        if highest_stage(w)>=CONFLICT_FLOOR:
+            groups.setdefault((w.get('name'),w.get('proxy_source'),w['timeframe']),[]).append(w)
+    for (name,source,tf), group in groups.items():
+        if len({w['direction'] for w in group}) < 2:
+            continue
+        sides={}
+        for w in group:
+            w.update(conflict=True,setup_ready=False)
+            sides.setdefault(w['direction'],[]).append({'mode':w['mode'],'score':w['score']})
+        out.append(dict(name=name,proxy_source=source,timeframe=tf,sides=sides,
+                        preferred=None,reason='同周期多空冲突，暂不确认'))
+    return out
+
+
+def quote_ok(q, now, since=None):
+    if not q or q.get('delayed') or not q.get('utc'):
+        return False
+    try:
+        if float(q.get('age_seconds',0)) > 300:
+            return False
+        price=float(q['price'])
+        stamp=utc(q['utc'])
+        return (math.isfinite(price) and price>0 and -5<=(utc(now)-stamp).total_seconds()<=300
+                and (since is None or stamp>=utc(since)))
+    except (KeyError,TypeError,ValueError,OverflowError):
+        return False
+
+
+def side(m):
+    if not m:
+        return None
+    if m['close']>m['ema20']>m['ema50']:
+        return 'Buy'
+    if m['close']<m['ema20']<m['ema50']:
+        return 'Sell'
+    return 'Flat'
+
+
+def trend_context(bars,now,prior=None):
+    """4h is the anchor. Require a second higher timeframe for a confirmed bias."""
+    prior=prior or {}
+    info={t:metrics(d) for t,d in bars.items() if fresh_bar(d,t,now)}
+    trend={t:side(info.get(t)) for t in SECONDS}
+    four=trend['4h']
+    day=trend['1d']
+    hour=trend['1h']
+    short=trend['15m']
+    directions=('Buy','Sell')
+    current=None
+    if four in directions and (day==four or (day not in directions and hour==four)):
+        current=four
+    last=prior.get('anchor')
+    last_time=prior.get('anchor_utc')
+    if last_time and (now-utc(last_time)).total_seconds()>4*86400:
+        last=None
+    flip=False
+    if last and current and current!=last and hour==current and len(bars['1h'])>=61:
+        h=bars['1h']
+        # Both closes must hold beyond the same earlier 20-hour boundary.
+        flip=bool(h.close.iloc[-2:].min()>h.high.iloc[-22:-2].max() if current=='Buy'
+                  else h.close.iloc[-2:].max()<h.low.iloc[-22:-2].min())
+    if last and current and current!=last and not flip:
+        current=None
+        status='原趋势减弱，反转待确认'
+    elif flip:
+        status='反转已确认（规则）'
+    elif current and hour in directions and hour!=current:
+        status='1h逆向，主趋势减弱'
+    elif current and short in directions and short!=current:
+        status='短线反弹，未确认反转' if current=='Sell' else '短线回调，未确认反转'
+    elif current:
+        status='方向一致' if hour==current and short==current else '未确认反转'
+    elif four in directions and day in directions and day!=four:
+        status='4h与日线分歧'
+    elif sum(x in directions for x in trend.values())<2:
+        status='方向证据不足'
+    else:
+        status='周期分歧或震荡'
+    return dict(direction=current,frames=trend,status=status,reversal=flip,
+                anchor=current or last,anchor_utc=iso(now) if current else last_time)
+
+
+def rate(w,q,bars,ctx,now,cost_bps):
+    """Rate all four patterns on one rubric, then apply hard vetoes separately."""
+    name=w['name']
+    tf=w['timeframe']
+    mode=w['mode']
+    direction=w['direction']
+    sign=1 if direction=='Buy' else -1
+    trend=ctx['frames']
+    cfg=PROFILES[profile(name)]
+    w['profile']=profile(name)
+    d=bars[tf]
+    a=metrics(d)
+    atr=w.get('atr',w.get('boll_chase_distance'))
+    adx=a.get('adx14') if a else None
+    regime='不明确' if adx is None else '震荡' if adx<20 else '趋势' if adx>=cfg['adx'] else '过渡'
+    w['regime']=regime
+    w['adx14']=adx
     w['entry_quote']=q
-    w['setup_ready_at_candle']=w['setup_ready']
-    if q is None:
-        w.update(reference_entry=None,rr_tp1=0.,rr_tp2=0.,setup_ready=False)
-        w['entry_issue']='最新报价未核实'
+    w['setup_ready']=False
+    w['score']=0
+    w['score_parts']={}
+    w['signal_candle_price']=w['reference_price']
+    w['structure_tp1']=w['reference_tp1']
+    w['structure_tp2']=w['reference_tp2']
+    w['reference_entry']=None
+    w['entry_issue']='资料或报价不完整'
+    if not atr or not np.isfinite(atr) or atr<=0 or not quote_ok(q,now,w['reference_candle_close_utc']):
         return
-    entry=q['price']; sign=1 if w['direction']=='Buy' else -1
-    stop=w['reference_stop']; risk=sign*(entry-stop)
-    w['reference_entry']=entry
-    atr=w.get('atr',w.get('boll_chase_distance'))
-    targets=[w.get('reference_tp1'),w.get('reference_tp2')]
-    w['original_targets']=targets.copy()
-    if w['mode']!='BOLL Reversal' and bars and atr and np.isfinite(atr) and atr>0:
-        seconds={**TF,'4h':14400}
-        fresh={t:d for t,d in bars.items() if len(d)>=60 and 0 <= (NOW-d.index[-1].to_pydatetime()-timedelta(seconds=seconds[t])).total_seconds() <= {'15m':2700,'1h':10800,'4h':43200,'1d':345600}[t]}
-        major,minor=structural_targets(fresh,w['timeframe'],sign,entry,atr)
-        targets=major
-        w['intermediate_levels']=minor
-        w['minor_obstacle']=next((v for v in minor if not major or sign*(v-major[0])<0),None)
-    valid=sorted({float(v) for v in targets if v is not None and np.isfinite(v) and v>0 and sign*(v-entry)>0},reverse=sign<0)
-    for i in (1,2):
-        target=valid[i-1] if len(valid)>=i else None
-        w[f'reference_tp{i}']=target
-        w[f'rr_tp{i}']=float(sign*(target-entry)/risk) if target is not None and risk>0 else 0.
-    w['stop_pct']=100*max(0.,risk)/entry
+    if not fresh_bar(d,tf,now) or not 0<=(now-utc(w['reference_candle_close_utc'])).total_seconds()<SECONDS[tf]:
+        return
+    entry=float(q['price'])
+    risk=sign*(entry-w['reference_stop'])
     if risk<=0:
-        w['setup_ready']=False;w['entry_issue']='最新价格已触及或越过参考止损';return
-    atr=w.get('atr',w.get('boll_chase_distance'))
+        w['entry_issue']='止损已被触及'
+        return
     anchor=w.get('trigger_price',w.get('boll_chase_anchor'))
-    if not atr or anchor is None:
-        w['setup_ready']=False;w['entry_issue']='入场距离未核实';return
     offset=sign*(entry-anchor)/atr
-    boll=w['mode']=='BOLL Reversal'
-    distance=abs(offset) if boll else max(0.,offset)
-    w['distance_atr']=distance;w['risk_atr']=risk/atr
-    limit=w.get('distance_limit',1.)
-    reasons=[]
-    if q.get('delayed'):reasons.append(f"报价时间距今{q['age_seconds']/60:.0f}分钟，仅观察")
-    if distance>limit:reasons.append('距离触发点过远，勿追单')
-    if not boll and offset<=0:reasons.append('最新价格未保持回踩确认' if w['mode']=='Trend' else '最新价格未保持突破确认')
-    if risk>4*atr:reasons.append('结构止损距离过大')
-    floor=max(.5*atr,.0003 if w.get('name')=='NZD/USD' else 0.)
-    if risk<floor:reasons.append('止损距离过小')
+    reversal=mode in ('BOLL Reversal','Double Bottom/Top Reversal')
+    align=all(trend[t]==direction for t in ('1d','4h','1h'))
+    if reversal:
+        # Ranges may be flat, but no higher timeframe may be actively opposed.
+        align=all(trend[t] in ('Flat',direction) for t in ('1d','4h','1h'))
+    matched=(regime=='震荡' if reversal else
+             regime in ('趋势','过渡') if mode=='Range Breakout' else regime=='趋势')
+    near=abs(offset)<=cfg['chase'] and (mode=='BOLL Reversal' or offset>0)
+    short=bars.get('15m')
+    timing=False
+    extended=False
+    if fresh_bar(short,'15m',now) and len(short)>=60:
+        row=short.iloc[-1]
+        sm=metrics(short)
+        timing=bool(sm['atr14']>0 and sign*(row.close-row.open)>0
+                    and sign*(row.close-short.close.iloc[-2])>0
+                    and sign*(row.close-sm['ema20'])>0)
+        run=short.close.iloc[-5:].diff().dropna()*sign
+        extended=bool(sign*(entry-sm['ema20'])>cfg['stretch']*sm['atr14']
+                      or ((run>0).all() and run.sum()>2*sm['atr14']))
+    last=prepare(d).iloc[-1]
+    vr=last['_volume_ratio']
+    volume=bool(volume_allowed(name,d) and pd.notna(vr) and vr>=cfg['volume'])
+    if mode=='Range Breakout' and len(d)>=2 and volume_allowed(name,d):
+        volume=volume or bool(prepare(d)['_volume_ratio'].iloc[-2]>=cfg['volume'])
+    rsi=last['_rsi']
+    momentum=bool((50<=rsi<=72 if sign==1 else 28<=rsi<=50) if not reversal else
+                  sign*(rsi-prepare(d)['_rsi'].iloc[-2])>0)
+    space=sign*(w['structure_tp1']-entry)/risk if w['structure_tp1'] else 0.
+    clear=space>=2 and entry+2*sign*risk>0
+    if mode=='BOLL Reversal' and w.get('rr_tp1',0)<2:
+        clear=False
+    confirmed=timing and bool(w.get('pattern_ok',True))
+    points=dict(alignment=2*int(align),position=2*int(near),confirmation=2*int(confirmed),
+                volume=int(volume),momentum=int(momentum),room=int(clear),regime=int(matched))
+    w.update(score_parts=points,score=sum(points.values()),reference_entry=entry,
+             reference_tp1=entry+sign*risk,reference_tp2=entry+2*sign*risk,
+             rr_tp1=1.,rr_tp2=2.,risk_atr=risk/atr,distance_atr=abs(offset),
+             structural_rr=space,stop_pct=100*risk/entry,
+             reason='多周期、位置、确认、成交量、动量、目标空间、市场环境')
+    issues=[]
+    if not align or ctx.get('status')=='原趋势减弱，反转待确认':
+        issues.append('大周期未一致')
+    if not matched:
+        issues.append('市场环境不匹配')
+    if not confirmed:
+        issues.append('等待15m确认或形态完成')
+    if not near or extended:
+        issues.append('远离触发位或连续急涨急跌')
+    if not clear or not w.get('room_at_close',True):
+        issues.append('结构空间不足2R')
+    if not max(.5*atr,.0003 if name=='NZD/USD' else 0.)<=risk<=4*atr:
+        issues.append('止损距离超限')
+    if any(tag in w['proxy_source'] for tag in (' etf ',' cfd ',' twelve ')):
+        issues.append('该代理仅观察')
     spread=q.get('cmc_spread')
-    if spread is not None and risk<3*spread:reasons.append('止损不足三倍点差')
-    if w['rr_tp1']<2:reasons.append('最新价格盈利空间不足')
-    if boll and w.get('reference_tp2') is not None and w['rr_tp2']<w['rr_tp1']:reasons.append('布林目标顺序异常')
-    # Conservative: a previously blocked setup cannot become ready solely from price movement.
-    w['setup_ready']=bool(w['setup_ready'] and not reasons)
-    if reasons:w['entry_issue']='；'.join(reasons)
+    if q.get('ask') is not None and q.get('bid') is not None:
+        ask,bid=float(q['ask']),float(q['bid'])
+        if not 0<bid<=ask or not np.isfinite(ask):
+            issues.append('买卖价异常')
+        else:
+            spread=max(float(spread or 0),ask-bid)
+    if spread is not None and (not np.isfinite(spread) or spread<0 or risk<3*spread):
+        issues.append('点差过大或无效')
+    estimate=max(entry*cost_bps/10000,float(spread or 0))
+    w['cost_bps']=10000*estimate/entry
+    w['cost_r']=estimate/risk
+    if w['cost_r']>.15:
+        issues.append('往返成本估计高于0.15R')
+    for t,frame in bars.items():
+        if SECONDS[t]>=SECONDS[tf] or frame.empty:
+            continue
+        past=frame.iloc[frame.index.searchsorted(utc(w['reference_candle_close_utc'])):]
+        if len(past):
+            bad=past.low.min() if sign==1 else past.high.max()
+            best=past.high.max() if sign==1 else past.low.min()
+            if sign*(bad-w['reference_stop'])<=0 or sign*(best-w['reference_tp1'])>=0:
+                issues.append('等待期间已越过止损或TP1')
+                break
+    w['entry_issue']='，'.join(issues)
+    w['setup_ready']=bool(not issues and w['score']>=MIN_SCORE)
 
+
+# Ten-day breakout overlay. It uses only 15-minute candles from the same feed.
+# A key is the CLOSE time of the last completed candle, in UTC seconds.
+TEN_DAY_TTL = 24*3600
+RETEST_WIDTH = .35
+TEN_EMPTY = {'status':'none'}
+TEN_UNKNOWN = {'status':'unavailable'}
+TEN_OFF = {'status':'disabled'}
+TEN_SESSIONS = {
+    'us': ('America/New_York', ((570,960),),26),
+    'de': ('Europe/Berlin', ((540,1050),),34),
+    'hk': ('Asia/Hong_Kong', ((570,720),(780,960)),22),
+}
+
+
+def ten_market(name):
+    n=name.upper()
+    if n.startswith(('BTC','ETH','BITCOIN')):
+        return 'crypto',96,20
+    if name in US_STOCKS or profile(name)=='nasdaq':
+        return 'us',26,6 if profile(name)=='nasdaq' else 15
+    if n.startswith(('GERMANY','DAX','DE40')):
+        return 'de',34,6
+    if n.startswith(('HONG KONG','HK50','HSI')):
+        return 'hk',22,10
+    if profile(name)=='gold' or n.startswith(('SILVER','CRUDE','WTI','XAG','SI=F','CL=F')):
+        return 'metal',92,6 if profile(name)=='gold' else 12
+    if n in ('NZD/USD','NZDUSD','NZDUSD=X'):
+        return 'fx',96,4
+    return 'continuous',96,5
+
+
+def ten_hours(idx,market):
+    if market in ('crypto','continuous'):
+        return np.ones(len(idx),dtype=bool)
+    if market in TEN_SESSIONS:
+        zone,spans,_=TEN_SESSIONS[market]
+        local=idx.tz_convert(zone)
+        m=local.hour*60+local.minute
+        keep=np.zeros(len(idx),dtype=bool)
+        for first,last in spans:
+            keep |= (m>=first)&(m<last)
+        return keep & (local.weekday<5)
+    local=idx.tz_convert('America/New_York')
+    w,h=local.weekday,local.hour
+    start=18 if market=='metal' else 17
+    keep=~((w==5)|((w==6)&(h<start))|((w==4)&(h>=17)))
+    return keep & (h!=17) if market=='metal' else keep
+
+
+def ten_events(d,market,n,floor_bps):
+    """V7 longer entry timestamps with original pre-break level and frozen ATR."""
+    c,h,l=d.close,d.high,d.low
+    prev=c.shift(4)
+    hi,lo=h.rolling(4).max(),l.rolling(4).min()
+    tr=pd.concat([hi-lo,(hi-prev).abs(),(lo-prev).abs()],axis=1).max(axis=1)
+    atr=tr.rolling(96).mean()
+    fast,slow=c.rolling(2*n).mean(),c.rolling(7*n).mean()
+    upper=h.shift(1).rolling(10*n).max()
+    lower=l.shift(1).rolling(10*n).min()
+    rel=(atr*3.5/c).clip(lower=max(.004,floor_bps/1000))
+    valid=(d.index.minute==45)&(atr>0)&(tr<=2.5*atr)&(rel<=.08)
+    times=d.index.as_unit('s').asi8
+    if market in ('crypto','continuous'):
+        valid &= pd.Series(times,index=d.index).diff(10*n).eq(10*n*900)
+    buy=valid&(fast>slow)&(slow>slow.shift(n))&(c>upper)
+    sell=valid&(fast<slow)&(slow<slow.shift(n))&(c<lower)
+    sign=np.where(buy,1,np.where(sell,-1,0))
+    open_after=ten_hours(d.index+pd.Timedelta(minutes=15),market)
+    out={}
+    for i in np.flatnonzero(sign):
+        j=i+1
+        if j>=len(d) or times[j]-times[i]!=900 or not open_after[j]:
+            continue
+        if abs(c.iat[j]-c.iat[i])>rel.iat[i]*c.iat[i]*.25:
+            continue
+        out[j]=(int(sign[i]),float(upper.iat[i] if sign[i]>0 else lower.iat[i]),float(atr.iat[i]))
+    return out
+
+
+def ten_path(d,events,lookback,market):
+    """One active event at a time. Never mutate a past rating after a later bar."""
+    times=d.index.as_unit('s').asi8+900
+    values=d[['open','high','low','close']].to_numpy(dtype=float)
+    tradable=ten_hours(d.index+pd.Timedelta(minutes=15),market)
+    result={}
+    active=False
+    for i in range(lookback+1,len(d)):
+        stamp=int(times[i])
+        if market in ('crypto','continuous') and stamp-times[i-lookback-1]!=(lookback+1)*900:
+            active=False
+            continue
+        fresh=i in events
+        if fresh:
+            side,level,atr=events[i]
+            start=stamp
+            active=True
+            wrong=0
+            retest=None
+            failed=None
+        if active and stamp-start>=TEN_DAY_TTL:
+            active=False
+        if not active:
+            if tradable[i]:
+                result[stamp]=TEN_EMPTY
+            continue
+        o,h,l,c=values[i]
+        outside=side*(c-level)>0
+        if failed is None:
+            if not fresh and stamp-times[i-1]!=900:
+                wrong=0  # two confirmations must be consecutive, not across a closure
+            if not outside:
+                wrong+=1
+                retest=None
+                if wrong>=2:
+                    failed=iso(d.index[i]+pd.Timedelta(minutes=15))
+            else:
+                wrong=0
+                edge=l if side==1 else h
+                if (not fresh and retest is None and abs(edge-level)<=RETEST_WIDTH*atr
+                        and side*(c-o)>0):
+                    retest=iso(d.index[i]+pd.Timedelta(minutes=15))
+        if tradable[i]:
+            status='failed' if failed else 'pending' if wrong else 'retest' if retest else 'break'
+            result[stamp]=dict(status=status,direction='Buy' if side==1 else 'Sell',
+                               level=level,atr=atr,confirmed_utc=iso(pd.Timestamp(start,unit='s',tz='UTC')),
+                               retest_utc=retest,failed_utc=failed)
+    return result
+
+
+def ten_tape(name,frame):
+    if frame is None or frame.empty:
+        return {}
+    market,n,bps=ten_market(name)
+    idx=frame.index
+    mask=ten_hours(idx,market)&(idx.minute%15==0)&(idx.second==0)&(idx.microsecond==0)
+    d=frame.loc[mask]
+    if len(d)<n*10+2 or not d.index.is_monotonic_increasing or d.index.has_duplicates:
+        return {}
+    return ten_path(d,ten_events(d,market,n,bps),n*10,market)
+
+
+def ten_at(name,frame,now):
+    if frame is None or frame.empty:
+        return TEN_UNKNOWN
+    now=utc(now)
+    closed=frame.loc[frame.index<=now-pd.Timedelta(minutes=15)]
+    if not fresh_bar(closed,'15m',now):
+        return TEN_UNKNOWN
+    return ten_tape(name,closed).get(int(now.timestamp())//900*900,TEN_UNKNOWN)
+
+
+def overlay(w,event):
+    """Recalculate from base points. Failed breakouts veto both sides until expiry/reset."""
+    if not w.get('score_parts') or w.get('reference_entry') is None:
+        return
+    state=event['status']
+    original=w.get('base_score',w['score'])
+    original_reason=w.get('base_issue',w.get('entry_issue',''))
+    align=retest=0
+    if state in ('break','retest','pending'):
+        if event['direction']!=w['direction']:
+            align=-2
+        elif state!='pending':
+            align=1
+            retest=int(state=='retest')
+    if state!='disabled':
+        w['score_parts'].update(ten_day=align,ten_retest=retest)
+    else:
+        w['score_parts'].pop('ten_day',None)
+        w['score_parts'].pop('ten_retest',None)
+    veto=state=='failed'
+    reason='，'.join(x for x in (original_reason,'十日假突破，禁止新入场' if veto else '') if x)
+    score=original+align+retest
+    w.update(base_score=original,base_issue=original_reason,score=score,score_max=10 if state=='disabled' else 12,
+             ten_day=dict(event),ten_delta=align+retest,ten_veto=veto,entry_issue=reason,
+             setup_ready=bool(score>=MIN_SCORE and not reason))
+
+
+def ten_text(w):
+    if 'ten_day' not in w:
+        return ''
+    state=w['ten_day']['status']
+    desc={'failed':'假突破，暂停','unavailable':'时段外或数据不足','pending':'回到区间待确认',
+          'retest':'同向突破及回踩','break':'同向突破','none':'无突破','disabled':'关闭'}
+    label='反向突破' if w['ten_delta']==-2 else desc[state]
+    return f"基础{w['base_score']:g} 十日{w['ten_delta']:+g}（{label}）"
+
+
+def price_features(name,tf,d,now):
+    """Compute from the candidate timeframe's latest CLOSED bar. No quote or side here."""
+    if d is None or len(d)<26 or not fresh_bar(d,tf,now):
+        return {}
+    d=prepare(d)
+    last=d.iloc[-1]
+    mid=float(d['close'].iloc[-26:].mean())
+    if not math.isfinite(mid) or mid<=0:
+        return {}
+    result=dict(mid=mid,burst=None,bar_end=iso(d.index[-1]+pd.Timedelta(seconds=SECONDS[tf])))
+    if not volume_allowed(name,d) or 'volume' not in d or not d.volume.iloc[-21:].gt(0).all():
+        return result
+    # Never use the expansion candle in the previous range, ATR or mean volume.
+    if (d.index[-1]-d.index[-2]).total_seconds()!=SECONDS[tf]:
+        return result
+    atr=float(d['_atr'].iloc[-2])
+    hi,lo=float(last['_high20']),float(last['_low20'])
+    vol=float(last['_volume_ratio'])
+    body=float(last.close-last.open)
+    if not all(math.isfinite(x) for x in (hi,lo,atr,vol,body)) or atr<=0:
+        return result
+    if not (0<hi-lo<=5*atr and vol>=2 and abs(body)>=1.5*atr and lo<=last.open<=hi):
+        return result
+    if (body>0 and last.close>hi) or (body<0 and last.close<lo):
+        result.update(burst='up' if body>0 else 'down',volume_ratio=vol,
+                      body_atr=abs(body)/atr,range_atr=(hi-lo)/atr)
+    return result
+
+
+def price_adjust(w,features):
+    """Candidate direction stays fixed. Re-applying does not stack points."""
+    if not w.get('score_parts') or w.get('reference_entry') is None or 'base_score' not in w:
+        return
+    price=float(w['reference_entry'])
+    mid=features.get('mid')
+    sign=1 if w['direction']=='Buy' else -1
+    boll=0
+    if mid is not None and math.isfinite(price) and not math.isclose(price,mid,rel_tol=1e-12,abs_tol=0):
+        boll=sign*(1 if price<mid else -1)
+    shock=int(features.get('burst')==('down' if sign==1 else 'up'))
+    old=w['base_score']+w['ten_delta']
+    score=old+boll+shock
+    w['score_parts'].update(boll_mid=boll,burst_reversal=shock)
+    w.update(score=score,score_before_price=old,score_max=(12 if w['ten_day']['status']=='disabled' else 14),
+             boll_delta=boll,burst_delta=shock,price_features=dict(features),
+             setup_ready=bool(score>=MIN_SCORE and not w.get('entry_issue') and not w.get('ten_veto')))
+
+
+def price_text(w):
+    if 'price_features' not in w:
+        return ''
+    f=w['price_features']
+    mid=f.get('mid')
+    label='中轨待核实' if mid is None else f"中轨{w['boll_delta']:+d}"
+    if w['burst_delta']:
+        label+=(' 放量下破反向+1' if f['burst']=='down' else ' 放量上破反向+1')
+    return label
+
+
+def highest_stage(w):
+    return max(w['score'],w.get('base_score',0),w.get('score_before_price',0))
+
+
+def new_state(previous=None):
+    previous=previous or {}
+    if previous.get('schema')==6:
+        return copy.deepcopy(previous)
+    # Legacy BOLL snapshots have no immutable entry, never invent one.
+    return dict(schema=6,tracked={},active_boll={},seen={},contexts={},totals={},
+                watching={},issue_keys=[],started_utc=None)
+
+
+def track_key(w):
+    return '|'.join(w[k] for k in ('name','proxy_source','timeframe','mode','direction'))
+
+
+def signature(w):
+    if w.get('double_pattern'):
+        pat=w['double_pattern']
+        return pat['first_utc']+'|'+pat['second_utc']
+    return w.get('trigger_utc') or w['reference_candle_close_utc']
+
+
+def begin(w,now):
+    keys=('name','proxy_source','direction','mode','score','timeframe','reference_entry',
+          'reference_stop','reference_tp1','reference_tp2','reference_candle_close_utc',
+          'trigger_price','trigger_utc','score_parts','rr_tp1','rr_tp2')
+    trade={k:w.get(k) for k in keys}
+    for field in ('base_score','ten_delta','ten_veto','ten_day','score_max','score_before_price','boll_delta','burst_delta','price_features'):
+        if field in w:
+            trade[field]=copy.deepcopy(w[field])
+    hours=SECONDS[w['timeframe']]*TRACK_BARS
+    if w['name'] in US_STOCKS and w['timeframe']=='4h' and ' futures ' not in w['proxy_source']:
+        hours=TRACK_BARS*86400
+    trade.update(start=iso(now),until=iso(now+pd.Timedelta(seconds=hours)),
+                 checked_to=iso(now),last_tick=None,status='新增',tp1_hit=False,
+                 tp2_hit=False,weak=False,signature=signature(w))
+    trade.update(active_stop=trade['reference_stop'],initial_stop=trade['reference_stop'],
+                 tp1_notified=False,plan='split61',remaining=1.0,
+                 cost_bps=w.get('cost_bps',0.),regime=w.get('regime'),profile=w.get('profile'))
+    return trade
+
+
+def group_id(w):
+    return '|'.join((w['name'],w['proxy_source'],w['timeframe'],w['mode'],str(float(w['score']))))
+
+
+def first_outcome(p,outcome,stamp):
+    if not p.get('outcome'):
+        p['outcome']=outcome
+        p['outcome_utc']=iso(stamp)
+
+
+def finish(p,reason,stamp):
+    p.update(status=reason,ended_utc=iso(stamp))
+    first_outcome(p,reason,stamp)
+
+
+def migrate(p):
+    """Keep V6.0 trade levels. Previously reported hits never become new alerts."""
+    hit=bool(p.get('tp1_hit'))
+    p.setdefault('initial_stop',p['reference_stop'])
+    p.setdefault('active_stop',p['reference_entry'] if hit else p['initial_stop'])
+    p.setdefault('remaining',.5 if hit else 1.)
+    p.setdefault('tp1_notified',hit)
+    p.setdefault('plan','legacy')
+    p.setdefault('cost_bps',0.)
+    p.setdefault('weak',False)
+
+
+def reach_one(p,stamp):
+    if p['tp1_hit']:
+        return
+    p.update(tp1_hit=True,tp1_utc=iso(stamp),remaining=.5,active_stop=p['reference_entry'],
+             status='TP1首次触及')
+    first_outcome(p,'TP1',stamp)
+
+
+def close_trade(p,reason,stamp,price=None):
+    if p.get('ended_utc'):
+        return
+    finish(p,reason,stamp)
+    p['remaining']=0.
+    if price is not None:
+        p['exit_price']=float(price)
+        e=p['reference_entry']
+        risk=abs(e-p['initial_stop'])
+        sign=1 if p['direction']=='Buy' else -1
+        result=sign*(price-e)/risk
+        if p['tp1_hit'] and p.get('reference_tp2'):
+            result=.5*sign*(p['reference_tp1']-e)/risk+.5*result
+        p['net_r']=float(result-e*p['cost_bps']/10000/risk)
+
+
+def touch(p,low,high,stamp,opening=None,closing=None):
+    """A moved stop applies from the next observation. Don't infer an OHLC path."""
+    migrate(p)
+    if p.get('ended_utc'):
+        return
+    sign=1 if p['direction']=='Buy' else -1
+    t1,t2=p['reference_tp1'],p['reference_tp2']
+    sl=p['active_stop']
+    adverse=low if sign==1 else high
+    best=high if sign==1 else low
+    first=sign*(best-t1)>=0
+    second=t2 is not None and sign*(best-t2)>=0
+    stopped=sign*(adverse-sl)<=0
+    was_hit=p['tp1_hit']
+    if opening is not None:
+        if sign*(opening-sl)<=0:
+            close_trade(p,'回到成本线' if was_hit else 'SL',stamp,opening)
+            return
+        if t2 is not None and sign*(opening-t2)>=0:
+            reach_one(p,stamp)
+            p['tp2_hit']=True
+            close_trade(p,'TP2',stamp,t2)
+            return
+        if sign*(opening-t1)>=0:
+            reach_one(p,stamp)
+            if t2 is None:
+                close_trade(p,'TP1',stamp,t1)
+                return
+            if not was_hit:
+                sl=p['active_stop']
+                stopped=sign*(adverse-sl)<=0
+    if stopped and ((first and not p['tp1_hit']) or second):
+        close_trade(p,'同根顺序不明',stamp)
+        return
+    if stopped:
+        close_trade(p,'回到成本线' if p['tp1_hit'] else 'SL',stamp,sl)
+        return
+    if first:
+        reach_one(p,stamp)
+        if second:
+            p['tp2_hit']=True
+            close_trade(p,'TP2',stamp,t2)
+        elif t2 is None:
+            close_trade(p,'TP1',stamp,t1)
+        elif not was_hit and closing is not None and sign*(closing-p['active_stop'])<=0:
+            # TP1 and a retrace before the next scan. Never claim a fill at cost.
+            close_trade(p,'已退回成本附近',stamp,closing)
+
+
+def advance(p,bars,q,now,context):
+    migrate(p)
+    p['status']='持续'
+    start,cutoff,checked=utc(p['start']),utc(p['until']),utc(p['checked_to'])
+    end=min(now,cutoff)
+    available=[t for t in SECONDS if t in bars and len(bars[t]) and SECONDS[t]<=SECONDS[p['timeframe']]]
+    mark=p.get('last_mark')
+    if available:
+        tf=available[0]
+        d=bars[tf]
+        step=pd.Timedelta(seconds=SECONDS[tf])
+        left=max(0,d.index.searchsorted(checked,side='right')-1)
+        right=d.index.searchsorted(end-step,side='right')
+        for row in d.iloc[left:right][['open','high','low','close']].itertuples():
+            a=row.Index
+            b=a+step
+            if b<=checked:
+                continue
+            sign=1 if p['direction']=='Buy' else -1
+            if a>checked and not adjacent(p['name'],tf,checked-step,a,d):
+                close_trade(p,'行情缺口',a)
+                return
+            mark=p['last_mark']=float(row.close)
+            p['checked_to']=iso(b)
+            # Ignore pre-entry highs/lows and any part of a bar before a live hit.
+            partial=a<checked or (p.get('tp1_utc') and a<utc(p['tp1_utc'])<b)
+            if partial:
+                if p.get('tp1_utc') and b<=utc(p['tp1_utc']):
+                    checked=b
+                    continue
+                touch(p,mark,mark,b)
+                if not p['tp1_hit'] and not p.get('ended_utc'):
+                    best=row.high if sign==1 else row.low
+                    worst=row.low if sign==1 else row.high
+                    if sign*(worst-p['active_stop'])<=0 or sign*(best-p['reference_tp1'])>=0:
+                        close_trade(p,'入场或报价同根不明',b)
+            else:
+                touch(p,row.low,row.high,b,row.open,row.close)
+            checked=b
+            if p.get('ended_utc'):
+                return
+            if p['mode']=='Range Breakout' and p.get('trigger_price') is not None:
+                own=bars.get(p['timeframe'])
+                key=b-pd.Timedelta(seconds=SECONDS[p['timeframe']])
+                if own is not None and key in own.index:
+                    if sign*(float(own.at[key,'close'])-p['trigger_price'])<=0:
+                        close_trade(p,'假突破失效',b,mark)
+                        return
+    if now>=cutoff:
+        known=available and (cutoff-checked).total_seconds()<SECONDS[available[0]]
+        close_trade(p,'已过期' if known else '缺数据到期',cutoff,mark if known else None)
+        return
+    fresh=available and fresh_bar(bars[available[0]],available[0],now)
+    if quote_ok(q,now,start) and utc(q['utc'])>max(checked,utc(p.get('last_tick') or p['start'])):
+        tick=float(q['price'])
+        touch(p,tick,tick,utc(q['utc']))
+        p['last_tick']=q['utc']
+        mark=p['last_mark']=tick
+        if p.get('ended_utc'):
+            return
+    if not fresh:
+        p['status']='行情待核实'
+        return
+    reverse=context.get('direction') in ('Buy','Sell') and context['direction']!=p['direction']
+    if context.get('reversal') and reverse:
+        close_trade(p,'反转失效',now,mark)
+        return
+    weak=bool(reverse or any(context.get('frames',{}).get(t) in ('Buy','Sell')
+               and context['frames'][t]!=p['direction'] for t in ('15m','1h')))
+    if p['status']=='持续':
+        if weak:
+            p['status']='减弱' if not p['weak'] else '持续减弱'
+        elif p['weak']:
+            p['status']='恢复'
+    p['weak']=weak
+
+
+def collect_tp1(p,out,now):
+    """Called after ALL observations, so a late scan never asks to move a closed plan."""
+    if not p.get('tp1_hit') or p.get('tp1_notified'):
+        return
+    p['tp1_notified']=True
+    name=p['name']
+    fmt=lambda x:format_price(x,name)
+    event_id=track_key(p)+'|'+p['start']+'|TP1'
+    title=f"🔔 TP1 已触及 ｜ {name} {p['timeframe']} {side_cn(p['direction'])} ｜ {MODES[p['mode']]}"
+    detail=f"参考 TP1 {fmt(p['reference_tp1'])} ｜ 检出于 {nz(now)} 新西兰"
+    actionable=not p.get('ended_utc') and p['status']!='行情待核实'
+    if actionable:
+        move='上移' if p['direction']=='Buy' else '下移'
+        body=(f"请先核对成交。按计划止盈50%后，将余下50%的止损{move}到实际成本附近。\n"
+              f"原SL {fmt(p['initial_stop'])} → 参考成本 {fmt(p['reference_entry'])} ｜ TP2 {fmt(p['reference_tp2'])}\n"
+              "以实际成交均价和费用为准，需手动调整。")
+    else:
+        body=f"当前状态为{p['status']}，请核对实际成交和剩余仓位。"
+    out['tp1_alerts'].append(dict(id=event_id,name=name,timeframe=p['timeframe'],
+        direction=p['direction'],mode=p['mode'],proxy_source=p['proxy_source'],tp1_utc=p.get('tp1_utc'),
+        initial_stop=p['initial_stop'],reference_cost=p['reference_entry'],tp2=p['reference_tp2'],
+        manual_only=True,actionable=actionable,text='\n'.join([title,detail,body])))
+
+
+def count_result(state,p):
+    if p.get('outcome') and not p.get('counted'):
+        group=state['totals'].setdefault(group_id(p),{})
+        key=p['outcome']
+        group[key]=group.get(key,0)+1
+        p['counted']=True
+
+
+def statistics(groups):
+    def summary(c):
+        w,l=c.get('TP1',0),c.get('SL',0)
+        return dict(counts=dict(c),resolved=w+l,other=sum(c.values())-w-l,
+                    tp1_first_pct=round(100*w/(w+l),2) if w+l else None)
+    totals=Counter()
+    detail={}
+    for k,c in sorted(groups.items()):
+        totals.update(c)
+        detail[k]=summary(c)
+    return dict(overall=summary(totals),by_asset_source_tf_mode_score=detail)
+
+
+def empty_output(now,state):
+    return dict(version=VERSION,min_score=MIN_SCORE,scan_utc=iso(now),timezone='UTC',type='public_proxy_research_only',
+                cmc_quotes_verified=False,high_quality_signals=[],assets=[],risk_context={},
+                watch_candidates=[],research_setups=[],double_alerts=[],conflicts=[],
+                active_boll={},ended_boll=[],boll_alerts=[],changes=[],contexts={},
+                notification_state=state,issues=[])
+
+
+def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None,ten=None):
+    prefix=name+'|'+src
+    out.setdefault('tp1_alerts',[])
+    out.setdefault('blocks',[])
+    old={k:v for k,v in state['tracked'].items() if k.startswith(prefix+'|')}
+    if seeds is None:
+        seeds=evaluate(name,bars,now=now,only=only)[0]
+    q=quote_fn() if seeds or old else None
+    if live:
+        now=utc()
+    if q and q.get('source',src)!=src:
+        q=None
+    if (seeds or old) and not quote_ok(q,now):
+        out['issues'].append(name+' 报价未核实')
+    ctx=trend_context(bars,now,state['contexts'].get(prefix))
+    state['contexts'][prefix]=ctx
+    out['contexts'][prefix]=ctx
+    if live and out.get('price_scoring',True):
+        for tf in ('1h','4h'):
+            feature=price_features(name,tf,bars.get(tf),now)
+            if feature.get('burst'):
+                out.setdefault('volume_events',[]).append(dict(name=name,source=src,timeframe=tf,
+                    bonus_direction='Buy' if feature['burst']=='down' else 'Sell',**feature))
+    for key,p in old.items():
+        advance(p,bars,q,now,ctx)
+        collect_tp1(p,out,now)
+        count_result(state,p)
+        if p.get('ended_utc'):
+            out['changes'].append(p)
+            del state['tracked'][key]
+    block='成本配置待核实' if out.get('config_hold') else block_event(name,now,out.get('calendar',{}))
+    if block:
+        if block not in out['blocks']:
+            out['blocks'].append(block)
+        return
+    if ten is None:
+        ten=ten_at(name,bars.get('15m'),now) if seeds else TEN_UNKNOWN
+    ctx['ten_day']=ten
+    current=[]
+    features={}
+    for seed in seeds:
+        w=dict(seed,name=name,proxy_source=src)
+        if w['timeframe'] not in ('1h','4h'):
+            continue
+        rate(w,q,bars,ctx,now,out.get('cost_bps',5.))
+        overlay(w,ten)
+        if out.get('price_scoring',True) and w.get('reference_entry') is not None:
+            tf=w['timeframe']
+            if tf not in features:
+                features[tf]=price_features(name,tf,bars.get(tf),now)
+            price_adjust(w,features[tf])
+        if highest_stage(w)<CONFLICT_FLOOR:
+            continue
+        if w['mode']=='BOLL Reversal':
+            frame=bars[w['timeframe']]
+            buy=w['direction']=='Buy'
+            edge=float(frame.low.iloc[-2] if buy else frame.high.iloc[-2])
+            subset=[d.iloc[d.index.searchsorted(utc(w['trigger_utc'])):] for d in bars.values()]
+            if any(len(d) and (d.low.min()<edge if buy else d.high.max()>edge) for d in subset):
+                continue
+            if (w['reference_entry']<edge if buy else w['reference_entry']>edge):
+                continue
+        current.append(w)
+    out['conflicts'].extend(resolve_conflicts(current))
+    for w in current:
+        if w['score']<MIN_SCORE:
+            out.setdefault('score_filtered',[]).append(w)
+            continue
+        key=track_key(w)
+        sig=signature(w)
+        if key in state['tracked']:
+            if w.get('conflict'):
+                state['tracked'][key].update(weak=True,status='多空冲突')
+            continue
+        if state['seen'].get(key)==sig:
+            continue
+        if any(p['name']==name and p['proxy_source']==src and p['direction']!=w['direction']
+               for p in state['tracked'].values()):
+            w.update(setup_ready=False,entry_issue='已有反方向跟踪，未确认反转')
+        if w.get('conflict'):
+            w['entry_issue']='同周期多空冲突'
+        if w['setup_ready']:
+            p=begin(w,now)
+            state['tracked'][key]=p
+            state['seen'][key]=sig
+            state['watching'].pop(key,None)
+            out['research_setups'].append(w)
+        else:
+            token=sig+'|'+w.get('entry_issue','')
+            w['status']='持续观察' if state['watching'].get(key)==token else '新增观察'
+            state['watching'][key]=token
+            out['watch_candidates'].append(w)
+
+
+def finalize(out):
+    state=out['notification_state']
+    state['active_boll']=out['active_boll']
+    state['issue_keys']=sorted(set(out['issues']))
+    out['statistics']=statistics(state['totals'])
+    out['tracked']=list(state['tracked'].values())
+    out['watch_candidates'].sort(key=lambda w:-w['score'])
+    out['research_setups'].sort(key=lambda w:-w['score'])
+    return out
+
+
+def fetch_asset(name,symbol,source):
+    item={'name':name,'proxy_source':source,'currency':'USD' if 'Bitcoin' in name or 'Ethereum' in name else None,
+          'timeframes':{},'candle_close_utc':{},'last_complete_candle_utc':None,'errors':{},'metrics':{},'watch':None}
+    bars={}
+    futures_bars={}
+    item['source_attempts']={};item['timeframe_sources']={}
+    if name in INDEX_FUTURES:
+        options=(
+            [(INDEX_FUTURES[name],'futures')]
+            + [(x,'futures') for x in INDEX_EXTRA_FUTURES[name]]
+            + [(OANDA_INDEX[name],'cfd'),
+               (os.getenv('TWELVE_DATA_'+{'US NDAQ 100 - Cash':'NDX',
+                  'Germany 40 - Cash':'DAX','Hong Kong 50 - Cash':'HSI'}[name]+'_SYMBOL')
+                  or 'unconfigured','twelve')]
+            + [(x,'etf') for x in INDEX_ETFS[name]]
+            + [(symbol,'cash')]
+        )
+        for tf in ('15m','1h','1d'):
+            fallback=None
+            for ticker,kind in options:
+                df,err=(oanda_index(name,tf) if kind=='cfd' else twelve_index(name,tf) if kind=='twelve' else yahoo(ticker,tf,{'15m':'1mo','1h':'6mo','1d':'6mo'}[tf]))
+                label=('OANDA ' if kind=='cfd' else 'Twelve Data ' if kind=='twelve' else 'Yahoo Finance ')+ticker+' '+kind+' proxy'
+                status=session_status(name,label,df,tf)
+                valid=df is not None and len(df)>=60
+                vol=valid and df.volume.fillna(0).gt(0).any()
+                item['source_attempts'][tf+' '+ticker]={'error':err,'status':status,'bars':len(df) if df is not None else 0,'volume_available':bool(vol)}
+                if not valid or (kind in ('futures','etf') and not vol):continue
+                df.attrs.update(proxy_source=label,futures=kind=='futures',etf=kind=='etf')
+                if fallback is None:fallback=df
+                if status=='可用':fallback=df;break
+            if fallback is not None:futures_bars[tf]=fallback
+        source='mixed index proxies';item['proxy_source']=source
+    commodity_bars={}
+    if name in OANDA_COMMODITIES and os.getenv('OANDA_API_TOKEN') and os.getenv('OANDA_ACCOUNT_ID'):
+        label='OANDA '+OANDA_COMMODITIES[name]+' cfd proxy'
+        oq,err=oanda_quote(label)
+        item['source_attempts']['OANDA pricing']={'error':err}
+        if oq is not None:
+            for tf in ('15m','1h','1d'):
+                df,err=oanda_index(name,tf)
+                item['source_attempts']['OANDA '+tf]={'error':err,'bars':len(df) if df is not None else 0}
+                if df is not None and len(df)>=60 and session_status(name,label,df,tf)=='可用':
+                    df.attrs.update(proxy_source=label,futures=False,etf=False)
+                    commodity_bars[tf]=df
+            # Switch the whole instrument together; never combine futures and CFD targets.
+            if len(commodity_bars)!=3:commodity_bars={}
+    for tf in ['15m','1h','1d']:
+        if name in INDEX_FUTURES:
+            df,err=futures_bars.get(tf),None
+        elif commodity_bars:
+            df,err=commodity_bars[tf],None
+        elif symbol:
+            df,err=yahoo(symbol,tf,{'15m':'1mo','1h':'6mo','1d':'6mo'}[tf])
+        else:
+            df,err=coinbase('BTC-USD' if 'Bitcoin' in name else 'ETH-USD',TF[tf])
+        if df is not None and len(df)>0:
+            bars[tf]=df;item['timeframes'][tf]=True
+            item['timeframe_sources'][tf]=df.attrs.get('proxy_source',source)
+            item['metrics'][tf]=metrics(df)
+            closed=iso(df.index[-1].to_pydatetime()+timedelta(seconds=TF[tf]))
+            item['candle_close_utc'][tf]=closed
+            if not item['last_complete_candle_utc'] or closed>item['last_complete_candle_utc']:
+                item['last_complete_candle_utc']=closed
+        else:item['timeframes'][tf]=False
+        if err:item['errors'][tf]=err
+    four=aggregate_4h(bars.get('1h'),name)
+    item['timeframes']['4h']=four is not None and not four.empty
+    if four is not None and not four.empty:
+        bars['4h']=four
+        item['timeframe_sources']['4h']=four.attrs.get('proxy_source',source)
+        item['metrics']['4h']=metrics(four)
+        closed=iso(four.index[-1].to_pydatetime()+timedelta(hours=4))
+        item['candle_close_utc']['4h']=closed
+        if not item['last_complete_candle_utc'] or closed>item['last_complete_candle_utc']:
+            item['last_complete_candle_utc']=closed
+    else:item['errors']['4h']='insufficient contiguous 1h candles for complete UTC-aligned 4h bar'
+
+    return item,bars
 
 def scan(previous=None):
-    previous=previous or {}
+    now=utc()
+    state=new_state(previous)
+    if not state['started_utc']:
+        state['started_utc']=iso(now)
+    out=empty_output(now,state)
+    out['tp1_alerts']=[]
+    try:
+        out['cost_bps']=float(os.getenv('VC_COST_BPS','5'))
+        if not math.isfinite(out['cost_bps']) or out['cost_bps']<0:
+            raise ValueError()
+    except ValueError:
+        out['cost_bps']=5.
+        out['config_hold']=True
+        out['issues'].append('VC_COST_BPS 无效，新信号暂缓，已有计划继续跟踪')
+    out['price_scoring']=os.environ.get('VC_PRICE_SCORE','1')!='0'
+    out['ten_day_enabled']=os.environ.get('VC_TEN_DAY','1')!='0'
+    out['calendar']=planned_calendar(get_calendar(state,now),now)
+    if not out['calendar']['ok']:
+        out['issues'].append('重大事件日历未核实，新信号暂缓')
+    if previous and previous.get('schema')!=6:
+        out['issues'].append('已开启V6独立跟踪，旧版未记录首次入场的预警不纳入统计')
+    # Stop reporting retired symbols without closing or fabricating trade results.
+    keep={a[0] for a in ASSETS}
+    for key,p in list(state['tracked'].items()):
+        if p.get('name') not in keep:
+            state.setdefault('retired_plans',{})[key]=state['tracked'].pop(key)
+    for old_key in list(state.get('totals',{})):
+        if old_key.split('|')[0] not in keep:
+            state.setdefault('retired_totals',{})[old_key]=state['totals'].pop(old_key)
+    for section in ('contexts','watching','seen','active_boll'):
+        state[section]={k:v for k,v in state.get(section,{}).items() if k.split('|')[0] in keep}
+    for name,symbol,default in ASSETS:
+        try:
+            item,bars=fetch_asset(name,symbol,default)
+        except Exception as exc:
+            item=dict(name=name,timeframes={},timeframe_sources={},metrics={},errors={'fetch':type(exc).__name__})
+            bars={}
+        bars={t:prepare(d) for t,d in bars.items()}
+        groups={}
+        for t,d in bars.items():
+            src=item['timeframe_sources'].get(t,default)
+            groups.setdefault(src,{})[t]=d
+        for old in state['tracked'].values():
+            if old['name']==name:
+                groups.setdefault(old['proxy_source'],{})
+        item['session_status']={t:session_status(name,default,bars.get(t),t) for t in SECONDS}
+        unavailable=[t for t,status in item['session_status'].items() if status!='可用']
+        if unavailable:
+            out['issues'].append(name+' '+','.join(unavailable))
+        offset=len(out['watch_candidates'])
+        for src,subset in groups.items():
+            def get_quote():
+                return latest_quote(name,symbol,src) if subset else None
+            process(name,src,subset,utc(),state,out,get_quote,live=True,
+                    ten=None if out['ten_day_enabled'] else TEN_OFF)
+        watches=out['watch_candidates'][offset:]
+        item['watch']=watches[0] if watches else None
+        item['screen_reason']='有候选' if watches else '无新增候选或数据不足'
+        out['assets'].append(item)
+    finished=utc()
+    out['scan_utc']=iso(finished)
+    out['news_alerts']=news_alerts(out['calendar'],state,finished)
+    return finalize(out)
 
-    output={'scan_utc':iso(NOW),'timezone':'UTC','type':'public_proxy_research_only',
-            'version':'V5.9.5','cmc_quotes_verified':False,'high_quality_signals':[], 'assets':[], 'watch_candidates':[], 'research_setups':[], 'boll_alerts':[], 'active_boll':{}, 'ended_boll':[], 'double_alerts':[], 'conflicts':[]}
-    vix,err=yahoo('^VIX','15m','5d')
-    output['risk_context']={'VIX':metrics(vix),'error':err} if vix is not None else {'VIX':None,'error':err}
-    for name,symbol,source in ASSETS:
-        item={'name':name,'proxy_source':source,'currency':'USD' if 'Bitcoin' in name or 'Ethereum' in name else None,
-              'timeframes':{},'candle_close_utc':{},'last_complete_candle_utc':None,'errors':{},'metrics':{},'watch':None}
-        bars={}
-        futures_bars={}
-        item['source_attempts']={};item['timeframe_sources']={}
-        if name in INDEX_FUTURES:
-            options=[(INDEX_FUTURES[name],'futures')]+[(x,'futures') for x in INDEX_EXTRA_FUTURES[name]]+[(OANDA_INDEX[name],'cfd'),(os.getenv('TWELVE_DATA_'+{'US NDAQ 100 - Cash':'NDX','Germany 40 - Cash':'DAX','Hong Kong 50 - Cash':'HSI'}[name]+'_SYMBOL') or 'unconfigured','twelve')]+[(x,'etf') for x in INDEX_ETFS[name]]+[(symbol,'cash')]
-            for tf in ('15m','1h','1d'):
-                fallback=None
-                for ticker,kind in options:
-                    df,err=(oanda_index(name,tf) if kind=='cfd' else twelve_index(name,tf) if kind=='twelve' else yahoo(ticker,tf,{'15m':'5d','1h':'3mo','1d':'6mo'}[tf]))
-                    label=('OANDA ' if kind=='cfd' else 'Twelve Data ' if kind=='twelve' else 'Yahoo Finance ')+ticker+' '+kind+' proxy'
-                    status=session_status(name,label,df,tf)
-                    valid=df is not None and len(df)>=60
-                    vol=valid and df.volume.fillna(0).gt(0).any()
-                    item['source_attempts'][tf+' '+ticker]={'error':err,'status':status,'bars':len(df) if df is not None else 0,'volume_available':bool(vol)}
-                    if not valid or (kind in ('futures','etf') and not vol):continue
-                    df.attrs.update(proxy_source=label,futures=kind=='futures',etf=kind=='etf')
-                    if fallback is None:fallback=df
-                    if status=='可用':fallback=df;break
-                if fallback is not None:futures_bars[tf]=fallback
-            source='mixed index proxies';item['proxy_source']=source
-        commodity_bars={}
-        if name in OANDA_COMMODITIES and os.getenv('OANDA_API_TOKEN') and os.getenv('OANDA_ACCOUNT_ID'):
-            label='OANDA '+OANDA_COMMODITIES[name]+' cfd proxy'
-            oq,err=oanda_quote(label)
-            item['source_attempts']['OANDA pricing']={'error':err}
-            if oq is not None:
-                for tf in ('15m','1h','1d'):
-                    df,err=oanda_index(name,tf)
-                    item['source_attempts']['OANDA '+tf]={'error':err,'bars':len(df) if df is not None else 0}
-                    if df is not None and len(df)>=60 and session_status(name,label,df,tf)=='可用':
-                        df.attrs.update(proxy_source=label,futures=False,etf=False)
-                        commodity_bars[tf]=df
-                # Switch the whole instrument together; never combine futures and CFD targets.
-                if len(commodity_bars)!=3:commodity_bars={}
-        if name.startswith('China A50'):
-            for tf in ['15m','1h','4h','1d']:item['timeframes'][tf]=False
-            item['errors']['contract']='CMC specific active month and expiry not independently verified; signal disabled'
+
+def format_price(v,name):
+    if v is None or not np.isfinite(v):
+        return '—'
+    return format(v,'.5f' if name=='NZD/USD' else '.2f')
+
+
+def side_cn(direction):
+    return {'Buy':'🟢 多','Sell':'🔴 空','Flat':'震荡'}.get(direction,'待定')
+
+
+def report(data,previous=None):
+    lines=['📊 胜利循环 '+VERSION+' ｜ '+nz(data['scan_utc'])+' 新西兰',
+           f'新信号 ≥{MIN_SCORE}分 · 代理行情 · CMC报价及成本未核实']
+    for notice in data.get('tp1_alerts',[]):
+        lines.extend(['',notice['text']])
+    for event in data.get('news_alerts',[]):
+        lines.extend(['',event['text']])
+    if not data.get('tp1_alerts'):
+        lines.append('新计划分两段各50% · 止损调整需手动执行')
+    if data.get('price_scoring') is False:
+        lines.append('中轨及放量反向评分已关闭')
+    if data.get('ten_day_enabled') is False:
+        lines.append('十日评分已关闭')
+    if data.get('cost_bps') is not None:
+        lines.append(f"往返成本假设 {data['cost_bps']:g} 基点，已有买卖价时取较高值")
+    buckets={}
+    def emit(w,*rows):
+        k=w['name']+'|'+w['proxy_source']
+        buckets.setdefault(k,[]).extend(rows)
+    def short(w):
+        if w['score'] < MIN_SCORE:
+            return f"旧计划跟踪 · {w['timeframe']} {side_cn(w['direction'])} {MODES[w['mode']]}"
+        text=f"{w['timeframe']} {side_cn(w['direction'])} {w['score']:g}/{w.get('score_max',10)}分 {MODES[w['mode']]}"
+        extra=' '.join(filter(None,[ten_text(w),price_text(w)]))
+        return text+(' ｜ '+extra if extra else '')
+    for w in data.get('changes',[]):
+        after='（此前已到TP1）' if w.get('tp1_hit') and w['status'] not in ('TP1','TP2') else ''
+        emit(w,'结束 · '+short(w)+' · '+w['status']+after)
+    for w in data.get('tracked',[]):
+        mark=w['status']
+        if mark=='TP1首次触及':
+            mark='余仓跟踪'
+        if w.get('tp1_hit') and 'TP1' not in mark and mark!='余仓跟踪':
+            mark+=' · TP1后，余仓按成本线跟踪'
+        prices='  '.join(label+' '+format_price(w[k],w['name']) for label,k in
+                         [('参考','reference_entry'),('SL参考','active_stop'),
+                          ('TP1','reference_tp1'),('TP2','reference_tp2')])
+        emit(w,mark+' · '+short(w)+' ｜ '+nz(w['start']),prices)
+    for w in data.get('watch_candidates',[]):
+        if w['setup_ready'] or w.get('conflict') or w['score']<MIN_SCORE:
+            continue
+        emit(w,'👀 '+w['status']+' · '+short(w)+' · '+w.get('entry_issue','待确认'))
+    for c in data.get('conflicts',[]):
+        parts=[]
+        for direction,values in c['sides'].items():
+            shown=[MODES[x['mode']]+f"{x['score']:g}分" for x in values if x['score']>=MIN_SCORE]
+            if shown:
+                parts.append(side_cn(direction)+' '+','.join(shown))
+        if parts:
+            emit(c,'⚖️ '+c['timeframe']+' 多空冲突，仅观察 ｜ '+' / '.join(parts))
+    for k,rows in buckets.items():
+        name,src=k.split('|',1)
+        lines.extend(['','📌 '+name+' ｜ '+src])
+        ctx=data['contexts'].get(k)
+        if ctx:
+            tf='  '.join(t+' '+side_cn(v) for t,v in ctx['frames'].items() if v)
+            lines.append('主趋势 '+side_cn(ctx['direction'])+' ｜ '+ctx['status'])
+            if tf:
+                lines.append(tf)
+        lines.extend(rows)
+    # The raw observations stay in JSON. A qualifying signal shows its own
+    # volume bonus through price_text, never a separate unscored trade idea.
+    if not buckets and not data.get('tp1_alerts'):
+        lines.append(f'本轮没有达到{MIN_SCORE}分的候选或在跟踪的信号。')
+    for reason in sorted(set(data.get('blocks',[]))):
+        lines.append('⏸ '+reason)
+    totals=data['statistics']['overall']
+    if totals['resolved'] or totals['other']:
+        rate=f"{totals['tp1_first_pct']:.1f}%" if totals['resolved'] else '—'
+        lines.append(f"累计先到TP1 {rate} ｜ 明确 {totals['resolved']} ｜ 其他 {totals['other']}")
+    issues=data.get('issues',[])
+    if issues:
+        unique=list(dict.fromkeys(issues))
+        if previous and sorted(unique)==previous.get('issue_keys'):
+            lines.append(f'⚠ {len(unique)}项数据异常或休市仍在持续。')
         else:
-            for tf in ['15m','1h','1d']:
-                if name in INDEX_FUTURES:
-                    df,err=futures_bars.get(tf),None
-                elif commodity_bars:
-                    df,err=commodity_bars[tf],None
-                elif symbol:
-                    df,err=yahoo(symbol,tf,{'15m':'5d','1h':'3mo','1d':'6mo'}[tf])
-                else:
-                    df,err=coinbase('BTC-USD' if 'Bitcoin' in name else 'ETH-USD',TF[tf])
-                if df is not None and len(df)>0:
-                    bars[tf]=df;item['timeframes'][tf]=True
-                    item['timeframe_sources'][tf]=df.attrs.get('proxy_source',source)
-                    item['metrics'][tf]=metrics(df)
-                    closed=iso(df.index[-1].to_pydatetime()+timedelta(seconds=TF[tf]))
-                    item['candle_close_utc'][tf]=closed
-                    if not item['last_complete_candle_utc'] or closed>item['last_complete_candle_utc']:
-                        item['last_complete_candle_utc']=closed
-                else:item['timeframes'][tf]=False
-                if err:item['errors'][tf]=err
-            four=aggregate_4h(bars.get('1h'),name)
-            item['timeframes']['4h']=four is not None and not four.empty
-            if four is not None and not four.empty:
-                bars['4h']=four
-                item['timeframe_sources']['4h']=four.attrs.get('proxy_source',source)
-                item['metrics']['4h']=metrics(four)
-                closed=iso(four.index[-1].to_pydatetime()+timedelta(hours=4))
-                item['candle_close_utc']['4h']=closed
-                if not item['last_complete_candle_utc'] or closed>item['last_complete_candle_utc']:
-                    item['last_complete_candle_utc']=closed
-            else:item['errors']['4h']='insufficient contiguous 1h candles for complete UTC-aligned 4h bar'
-            watches=[]; alerts=[]; details=[]
-            groups={}
-            for tf,d in bars.items():groups.setdefault(d.attrs.get('proxy_source',source),{})[tf]=d
-            prior=previous.get('active_boll',{})
-            remaining={k:v for k,v in prior.items() if v['name']==name}
-            active_all={}; ended_all=[]
-            for src,subset in groups.items():
-                ds=[]; ws,_,aa=evaluate(name,subset,ds)
-                for x in ws+aa+ds:x['proxy_source']=src
-                q=latest_quote(name,symbol,src) if ws or aa or any(v.get('proxy_source',source)==src for v in remaining.values()) else None
-                for w in ws:
-                    w['name']=name
-                    reprice_candidate(w,q,subset)
-                for w in ws:
-                    if w.get('double_pattern'):w['double_pattern']['proxy_source']=src
-                if ' etf ' in src or ' cfd ' in src or ' twelve ' in src:
-                    for w in ws:w['setup_ready']=False;w['risk_note']+='；非CMC代理仅观察'
-                watches.extend(ws);alerts.extend(aa);details.extend(ds)
-                compatible={k:v for k,v in remaining.items() if v.get('proxy_source',dict((x[0],x[2]) for x in ASSETS).get(name))==src}
-                invalid=set(previous.get('invalid_boll_keys',[]))
-                def boll_key(w):
-                    t=w['timeframe']; d=subset.get(t)
-                    if d is None or len(d)<2:return ''
-                    stamp=iso(d.index[-2].to_pydatetime()+timedelta(seconds=14400 if t=='4h' else 86400))
-                    return '|'.join((name,w['direction'],t,stamp))+('|' + src if name in INDEX_FUTURES or src.startswith('OANDA ') else '')
-                active,ended=track_boll(name,subset,aa,[w for w in ws if w['mode']!='BOLL Reversal' or w['timeframe'] not in ('4h','1d') or boll_key(w) not in invalid],{k:v for k,v in compatible.items() if k not in invalid})
-                invalid.update('|'.join(str(a[x]) for x in ('name','direction','timeframe','reference_candle_close_utc'))+('|' + src if name in INDEX_FUTURES or src.startswith('OANDA ') else '') for a in ended)
-                active={k:v for k,v in active.items() if k not in invalid}
-                output.setdefault('invalid_boll_keys',[]).extend(sorted(invalid))
-                watches[:]=[w for w in watches if not (w['mode']=='BOLL Reversal' and w['timeframe'] in ('4h','1d') and boll_key(w) in invalid and w.get('proxy_source')==src)]
-                for k,v in active.items():
-                    v.setdefault('proxy_source',src)
-                    edge=v['trigger_low'] if v['direction']=='Buy' else v['trigger_high']
-                    v['distance_to_invalidation_pct']=None
-                    v['distance_quote']=q
-                    if q and not q.get('delayed') and q['price']>0:
-                        v['distance_to_invalidation_pct']=100*(1 if v['direction']=='Buy' else -1)*(q['price']-edge)/q['price']
-                    active_all[k]=v
-                ended_all.extend(ended)
-                for k in compatible:remaining.pop(k,None)
-            for k,v in remaining.items():active_all[k]={**v,'data_unverified':True,'distance_to_invalidation_pct':None,'distance_quote':None}
-            output['double_alerts'].extend(details)
-            output['boll_alerts'].extend(alerts)
-            output['active_boll'].update(active_all);output['ended_boll'].extend(ended_all)
-            item['session_status']={tf:session_status(name,item['timeframe_sources'].get(tf,source),bars.get(tf),tf) for tf in ('15m','1h','4h','1d')}
-            output['conflicts'].extend({'name':name,**x} for x in resolve_conflicts(watches,details))
-            item['screen_reason']='有候选' if watches else '无8分候选或数据不足'
-            item['watch']=watches[0] if watches else None
-            for w in watches:
-                candidate={'name':name,'proxy_source':source,**w}
-                output['watch_candidates'].append(candidate)
-                if candidate['setup_ready']:output['research_setups'].append(candidate)
-        output['assets'].append(item)
-    output['watch_candidates'].sort(key=lambda x:x['score'], reverse=True)
-    output['research_setups'].sort(key=lambda x:x['score'], reverse=True)
-    # Never mark executable high-quality signals without verified CMC spread/events.
-    return output
+            lines.append('⚠ 数据不足、过期或休市 ｜ '+' / '.join(unique))
+    elif previous and previous.get('issue_keys'):
+        lines.append('数据已恢复。')
+    return '\n'.join(lines)+'\n'
 
-def nz(s):
-    if not s:return '无'
-    return datetime.fromisoformat(s.replace('Z','+00:00')).astimezone(ZoneInfo('Pacific/Auckland')).strftime('%m-%d %H:%M')
 
-SHORT={x[0]:x[0] for x in ASSETS}
-SOURCES=[x[2] for x in ASSETS]
+def as_json(value):
+    def cast(v):
+        if isinstance(v,np.generic):
+            return v.item()
+        raise TypeError(type(v).__name__)
+    return json.dumps(value,ensure_ascii=False,allow_nan=False,indent=2,default=cast)+'\n'
 
-def pattern_key(a):
-    return '|'.join(str(a.get(k,'')) for k in ('name','timeframe','direction','proxy_source','first_utc'))
 
-def pattern_state(a):
-    return a['stage']+'|'+str(bool(a.get('breakout_volume_confirmed')))
+def write_atomic(path,text):
+    path=Path(path)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.NamedTemporaryFile('w',dir=path.parent,encoding='utf-8',delete=False) as f:
+        temp=Path(f.name)
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    try:
+        os.replace(temp,path)
+    finally:
+        temp.unlink(missing_ok=True)
 
-def report(data, previous=None):
-    previous=previous or {}
-    lines=['📊 胜利循环｜Victory Cycle V5.9.5','🕒 '+nz(data['scan_utc'])+' 新西兰时间']
-    opportunity_summary=['暂无已核实CMC报价及成本的正式机会。' if not data.get('high_quality_signals') else f"已核实正式机会：{len(data['high_quality_signals'])}", f"技术条件满足的参考方案：{len(data.get('research_setups',[]))}个（非正式下单信号）"]
-    opportunity_details=[]
-    sections={}
-    def heading(title):
-        sections.setdefault(title, [])
-        return sections[title]
-    def quote(v,name):
-        return format(v,'.4f' if name=='NZD/USD' else '.2f') if v is not None and np.isfinite(v) else '未确认'
-    def direction(d):return '🟢 BUY 做多' if d=='Buy' else '🔴 SELL 做空'
-    def block(title, items):
-        if items:lines.extend(['','━━━━━━━━━━━━',title,'']+items)
-    old_patterns=previous.get('pattern_states',{})
-    pattern_states=dict(old_patterns)
-    fresh_patterns=set()
-    for a in data.get('double_alerts',[]):
-        k=pattern_key(a); state=pattern_state(a)
-        if old_patterns.get(k)!=state:fresh_patterns.add(k)
-        pattern_states[k]=state
-    seen=set(); shown=0; repeated=0
-    tf_order={'15m':0,'1h':1,'4h':2,'1d':3}
-    asset_order={a[0]:i for i,a in enumerate(ASSETS)}
-    watches=sorted(data['watch_candidates'],key=lambda w:(asset_order.get(w['name'],999),tf_order.get(w['timeframe'],99),not w['setup_ready'],-w['score']))
-    for w in watches:
-        key=(w['name'],w['mode'],w['direction'],w['timeframe'])
-        if w['score']<8 or key in seen or w.get('conflict'):continue
-        if w['mode']=='BOLL Reversal' and any(a['name']==w['name'] and a['direction']==w['direction'] and a['timeframe']==w['timeframe'] and a.get('confirmed_utc')==w.get('reference_candle_close_utc') for a in data.get('active_boll',{}).values()):continue
-        if w.get('double_pattern') and pattern_key({**w['double_pattern'],'proxy_source':w.get('proxy_source')}) not in fresh_patterns:
-            repeated+=1
-        seen.add(key);shown+=1
-        label={'Range Breakout':'⚡ 区间突破','Trend':'📈 趋势交易','Double Bottom/Top Reversal':'🔄 双顶双底','BOLL Reversal':'🔔 布林线反转｜BOLL','Breakout':'⚡ 突破回踩'}.get(w['mode'],'⚡ '+w['mode'])
-        out=heading('📌 '+w['name'])
-        if out:out.append('')
-        out.extend([f"{direction(w['direction'])}｜{w['timeframe']}｜{w['score']:.1f}/10",label])
-        if w['setup_ready'] and w.get('reference_tp1') is not None:
-            out.append('⏳ 技术条件满足；CMC报价及成本待核实')
-        else:
-            note=w.get('risk_note','')
-            import re
-            match=re.search(r'([0-9.]+) ATR',note)
-            reasons=[]
-            if w.get('entry_issue'):reasons.extend(w['entry_issue'].split('；'))
-            if w.get('double_pattern') and w['double_pattern']['stage']!='颈线已突破':reasons.append('等待颈线突破')
-            if w.get('distance_atr',float(match.group(1)) if match else 0)>w.get('distance_limit',1):reasons.append('距离触发点过远，勿追单')
-            if w.get('structure_ready') is False and not w.get('double_pattern'):reasons.append('等待回踩确认' if w['mode']=='Trend' else '等待突破确认')
-            if w.get('risk_atr',0)>4:reasons.append('结构止损距离过大')
-            if '挡住2R=True' in note:reasons.append('支撑/阻力限制目标')
-            if '逆向反弹' in note:reasons.append('等待反弹或回调结束')
-            if '真实技术目标未核实' in note:reasons.append('真实技术目标未核实')
-            if w.get('reference_entry') and w.get('reference_stop') and w.get('stop_pct',0)>0 and '目标为理论值' in note:reasons.append('真实技术目标未核实')
-            if w.get('reference_entry') is not None and w.get('reference_tp1') is not None and w['rr_tp1']<2:reasons.append('最新价格盈利空间不足')
-            if '最新价格盈利空间不足' in reasons and '支撑/阻力限制目标' in reasons:reasons.remove('支撑/阻力限制目标')
-            if any('未保持' in r for r in reasons):reasons=[r for r in reasons if r not in ('等待回踩确认','等待突破确认')]
-            out.append('👀 仅观察：'+('；'.join(dict.fromkeys(reasons)) or '入场条件或风险参数未达标'))
-        def price(v):
-            return quote(v,w['name'])
-        entry=w.get('reference_entry')
-        out.append(f"参考入场：{price(entry)}"+('（延迟参考）' if (w.get('entry_quote') or {}).get('delayed') else ''))
-        out.append(f"🛑 止损：{price(w.get('reference_stop'))}")
-        out.append(f"🎯 止盈1：{price(w.get('reference_tp1'))}")
-        out.append(f"🎯 止盈2：{price(w.get('reference_tp2'))}")
-    for x in data.get('conflicts',[]):
-        related=[a for a in data.get('double_alerts',[]) if a['name']==x['name'] and a['timeframe']==x['timeframe']]
-        if related and not any(pattern_key(a) in fresh_patterns for a in related):
-            heading('⚖️ 多空冲突').append(f"{x['name']}｜{x['timeframe']}｜持续冲突，暂不入场");continue
-        out=heading('⚖️ 多空冲突')
-        out.extend([f"{x['name']}｜{x['timeframe']}", '倾向：'+(direction(x['preferred'])+'观察' if x['preferred'] else '方向未定')+'；暂不入场',''])
-        for side,patterns in x.get('sides',{}).items():
-            for a in patterns:out.append(f"{direction(side)} {a['score']}分")
-    if not shown:lines.append('已有候选持续观察或存在冲突；无新增普通候选。' if any(w['score']>=8 for w in watches) else '暂无8分以上技术候选。')
-    if repeated:lines.append(f'{repeated}个既有双顶底候选持续展示，形态详情仅在状态变化时展开。')
-    for a in data.get('double_alerts',[]):
-        if pattern_key(a) not in fresh_patterns or a['score']<8:continue
-        out=heading('🔄 双顶双底')
-        if out:out.append('')
-        point='底' if a['direction']=='Buy' else '顶'
-        stage={'疑似第二顶底':f'⏳ 疑似第二{point}','结构确认':f'双{point}确认'}.get(a['stage'],a['stage'])
-        shape='W形双底' if point=='底' else 'M形双顶'
-        out.extend([f"{direction(a['direction'])}｜{a['name']}",f"{a['timeframe']}｜{shape}｜{stage}"])
-        out.append(f"评分：{a['score']:.1f}/10｜👀 仅观察：{stage}")
-    boll=[]
-    oldkeys=set(previous.get('alert_keys',[]))
-    current=[]
-    for w in data.get('boll_alerts',[]):
-        k='|'.join(str(w[x]) for x in ('name','direction','timeframe','reference_candle_close_utc'))
-        current.append(k)
-        if w['timeframe'] not in ('4h','1d') and k not in oldkeys:boll.extend([f"{direction(w['direction'])}｜{w['name']}",f"{w['timeframe']}｜等待第二根收盘反转", ""])
-    for k,a in data.get('active_boll',{}).items():
-        edge=a['trigger_low'] if a['direction']=='Buy' else a['trigger_high']
-        label='新增' if k not in previous.get('active_boll',{}) else '持续'
-        status=a['status']
-        if a.get('tp2_hit'):status+='；TP2已触及'
-        elif a.get('tp1_hit'):status+='；TP1已触及'
-        if a.get('data_unverified'):status+='；暂无触发后完整K线，待核实'
-        out=heading('📌 '+a['name'])
-        out.extend(['',f"{direction(a['direction'])}｜{a['timeframe']}｜BOLL持续预警",f"{label}｜{status}",f"失效价格：{quote(edge,a['name'])}"])
-        distance=a.get('distance_to_invalidation_pct')
-        out.append(f'距离失效价：{distance:+.2f}%' if distance is not None else '距离失效价：未核实')
-        if a.get('tp1') is not None:out.append(f"参考TP1：{quote(a['tp1'],a['name'])}")
-        if a.get('tp2') is not None:out.append(f"参考TP2：{quote(a['tp2'],a['name'])}")
-    for a in data.get('ended_boll',[]):
-        boll.extend([f"❌ {direction(a['direction'])}｜{a['name']}",f"{a['timeframe']}｜已突破触发K线极值", ""])
-    for title,items in sections.items():
-        if title!='⚖️ 多空冲突':block(title,items)
-    block('🔔 布林线持续预警｜BOLL',boll)
-    block('⚖️ 多空冲突',sections.get('⚖️ 多空冲突',[]))
-    for title, candidates, status in (
-        ('已核实正式机会',data.get('high_quality_signals',[]),'正式机会'),
-        ('技术达标参考方案',data.get('research_setups',[]),'⏳ 技术条件满足；CMC报价及成本待核实')):
-        for w in candidates:
-            name=w['name']
-            label={'Range Breakout':'⚡ 区间突破','Trend':'📈 趋势交易','Double Bottom/Top Reversal':'🔄 双顶双底','BOLL Reversal':'🔔 布林线反转｜BOLL','Breakout':'⚡ 突破回踩'}.get(w['mode'],w['mode'])
-            opportunity_details.extend(['',f"📌 {name}",f"{direction(w['direction'])}｜{w['timeframe']}｜{w['score']:.1f}/10",label,status,
-                '参考入场：'+quote(w.get('reference_entry'),name),
-                '🛑 止损：'+quote(w.get('reference_stop'),name),
-                '🎯 止盈1：'+quote(w.get('reference_tp1'),name),
-                '🎯 止盈2：'+quote(w.get('reference_tp2'),name)])
-    block('🎯 正式交易机会',opportunity_summary+opportunity_details)
-    ctx=data.get('risk_context',{}).get('VIX')
-    lines.extend(['','━━━━━━━━━━━━','🌡️ VIX：'+(f"{ctx['close']:.2f}" if ctx else '未取得')])
-    groups={}
-    for a in data['assets']:
-        missing=tuple(t for t in ('15m','1h','4h','1d') if not a['timeframes'].get(t))
-        errors=tuple(sorted(a.get('errors',{})))
-        if missing or errors:
-            key='缺少'+ '/'.join(missing) if missing else '接口部分异常'
-            groups.setdefault(key,[]).append(a['name'])
-    issue_keys=sorted(k+':'+','.join(sorted(v)) for k,v in groups.items())
-    if issue_keys!=previous.get('issue_keys',[]):
-        if groups:
-            for k,names in groups.items():lines.append(f"⚠️ 数据：{len(names)}个标的{k}（{'、'.join(names)}）；其他可用周期继续分析。")
-        else:lines.append('数据异常已恢复。')
-    data['notification_state']={'alert_keys':sorted(oldkeys.union(current))[-2000:],'issue_keys':issue_keys,'active_boll':data.get('active_boll',{}),'pattern_states':dict(list(pattern_states.items())[-2000:]),'invalid_boll_keys':sorted(set(previous.get('invalid_boll_keys',[]))|set(data.get('invalid_boll_keys',[])))}
-    lines.append('')
-    return '\n'.join(lines)
+
+def load_state(path):
+    path=Path(path)
+    if not path.exists():
+        return {}
+    try:
+        obj=json.loads(path.read_text(encoding='utf-8'))
+        state=obj['notification_state']
+        if not isinstance(state,dict) or state.get('schema') not in (None,6):
+            raise ValueError('无法识别的状态版本')
+        if state.get('schema')==6:
+            for k in ('tracked','active_boll','seen','contexts','totals','watching'):
+                if not isinstance(state.get(k),dict):
+                    raise ValueError('旧状态不完整')
+        return state
+    except (KeyError,ValueError,TypeError) as e:
+        raise ValueError('无法读取历史状态。请检查 '+str(path)+'，原文件已保留。') from e
+
+
+def demo_tp1():
+    """Example only. No I/O or broker access."""
+    now=utc()
+    w=dict(name='Gold - Cash',proxy_source='DEMO',timeframe='1h',direction='Sell',
+           mode='Trend',score=MIN_SCORE,reference_entry=3500.,reference_stop=3510.,
+           reference_tp1=3490.,reference_tp2=3480.,trigger_utc=iso(now))
+    p=begin(w,now-pd.Timedelta(minutes=15))
+    out={'tp1_alerts':[]}
+    touch(p,3489.,3499.,now,3498.,3492.)
+    collect_tp1(p,out,now)
+    return '演示数据，不是当前行情\n'+out['tp1_alerts'][0]['text']
+
+
+def post_notice(text):
+    """Opt-in second channel. Never include the token or HTTP body in reports."""
+    token=os.environ.get('TELEGRAM_BOT_TOKEN','').strip()
+    cid=os.environ.get('TELEGRAM_CHAT_ID','').strip()
+    if not token or not cid:
+        return 'missing_settings'
+    try:
+        response=requests.post('https://api.telegram.org/bot'+token+'/sendMessage',
+                               json={'chat_id':cid,'text':text},timeout=8,allow_redirects=False)
+        if response.status_code==200 and response.json().get('ok') is True:
+            return 'sent'
+        return 'rejected'
+    except (requests.RequestException,ValueError,AttributeError):
+        return 'unverified'
+
+
+def run(folder=Path('reports')):
+    folder=Path(folder)
+    path=folder/'latest.json'
+    previous=load_state(path)
+    data=scan(previous)
+    state=data['notification_state']
+    extra=os.getenv('VC_TP1_TELEGRAM','0')=='1'
+    alerts=data.get('tp1_alerts',[])
+    # Persist the report before the optional direct send. The standard report
+    # remains the primary delivery route. Don't automatically replay stale advice.
+    alert_text='\n\n'.join(x['text'] for x in alerts)
+    message=report(data,previous)
+    payload=as_json(data)
+    write_atomic(folder/'news_alerts.md','\n\n'.join(e['text'] for e in data.get('news_alerts',[])))
+    write_atomic(folder/'tp1_alerts.md',alert_text+'\n' if alert_text else '')
+    write_atomic(folder/'latest.md',message)
+    write_atomic(path,payload)
+    if extra and alerts:
+        for event in alerts:
+            result=post_notice(event['text'])
+            event['telegram']=result
+            if result!='sent':
+                data['issues'].append('TP1独立推送未确认，请查本轮报告')
+        state['issue_keys']=sorted(set(data['issues']))
+        message=report(data,previous)
+        write_atomic(folder/'latest.md',message)
+        write_atomic(path,as_json(data))
+    print(message)
+
+
+def read_candles(file,interval):
+    d=pd.read_csv(file)
+    d.columns=d.columns.str.lower().str.strip()
+    if not set(('time','open','high','low','close')).issubset(d):
+        raise ValueError('CSV 至少包含 time,open,high,low,close')
+    ts=d.pop('time')
+    if pd.api.types.is_numeric_dtype(ts):
+        d.index=pd.to_datetime(ts,unit='ms' if ts.max()>1e11 else 's',utc=True)
+    else:
+        d.index=pd.to_datetime(ts,utc=True)
+    if d.index.has_duplicates or d.index.hasnans or not d.index.is_monotonic_increasing:
+        raise ValueError('时间须升序、唯一、非空')
+    if 'volume' not in d:
+        d['volume']=np.nan
+    valid=clean(d,SECONDS[interval])
+    if valid is None or len(valid)<61 or len(valid)!=len(d):
+        raise ValueError('至少61根有效已收盘K线，不接受未完成、缺失或异常价格')
+    spacing=valid.index.to_series().diff().dropna().dt.total_seconds()
+    if (spacing<SECONDS[interval]).any():
+        raise ValueError('间隔小于所选周期，请检查 --interval 与时区')
+    return valid[['open','high','low','close','volume']]
+
+
+def aggregate_replay(frame,seconds,target):
+    n=SECONDS[target]//seconds
+    freq=str(SECONDS[target])+'s'
+    groups=frame.resample(freq,origin='epoch')
+    higher=groups.agg({'open':'first','high':'max','low':'min','close':'last'})
+    higher['volume']=groups.volume.sum(min_count=n)
+    higher=higher.loc[groups.size()==n]
+    return higher
+
+
+def summary_stats(rows,key):
+    values=[x[key] for x in rows if x.get(key) is not None]
+    return dict(known=len(values),excluded=len(rows)-len(values),net_wins=sum(v>0 for v in values),
+                win_pct=round(100*sum(v>0 for v in values)/len(values),2) if values else None,
+                mean_r=round(float(np.mean(values)),4) if values else None)
+
+
+def backtest(frame,name,source='CSV',cost_bps=5.,start=None,calendar=None,ten_enabled=True,price_scoring=True):
+    """15m base with trailing features, complete 1h/4h/1d bars and paired exit paths."""
+    if not math.isfinite(cost_bps) or cost_bps<0:
+        raise ValueError('成本基点必须非负')
+    if len(frame)<61 or any((x.value//10**9)%900 for x in frame.index):
+        raise ValueError('请提供对齐到15分钟的已收盘K线')
+    if name in US_STOCKS and 'futures' not in source.lower():
+        raise ValueError('此回放器适用于连续行情。请勿用美股现金时段填补隔夜行情。')
+    frames={'15m':prepare(frame)}
+    for t in ('1h','4h','1d'):
+        h=aggregate_replay(frame,900,t)
+        frames[t]=prepare(h)
+    state=new_state()
+    cal=calendar if calendar is not None else {'skip_history':True}
+    if not cal.get('skip_history') and not cal.get('ok'):
+        raise ValueError('事件日历无效')
+    ledger=[]
+    features=ten_tape(name,frame) if ten_enabled else {}
+    counts=Counter()
+    fixed={}
+    prev={}
+    positions={t:data.index.searchsorted(frame.index-pd.Timedelta(seconds=SECONDS[t]),side='right')
+               for t,data in frames.items()}
+    start_at=max(60,frame.index.searchsorted(utc(start))) if start is not None else 60
+    if start_at>=len(frame):
+        raise ValueError('起始时间超出数据末尾')
+    # Setup geometry is constant until the next hourly close. Re-score and
+    # re-check the 15m entry, cost and quote on every observation.
+    seeds=[]
+    cache={}
+    blocked=0
+    for i in range(start_at,len(frame)):
+        now=frame.index[i]
+        k=positions['1h'][i]
+        recalc=(k!=prev.get('1h') or positions['4h'][i]!=prev.get('4h')
+                or positions['1d'][i]!=prev.get('1d'))
+        if not recalc and not seeds and not state['tracked'] and not fixed:
+            continue
+        for t,data in frames.items():
+            n=int(positions[t][i])
+            if n!=prev.get(t):
+                if n:
+                    cache[t]=data.iloc[max(0,n-200):n]
+                prev[t]=n
+        if recalc:
+            seeds=evaluate(name,cache,now=now)[0] if positions['1d'][i]>=60 else []
+        q=dict(price=float(frame.open.iloc[i]),utc=iso(now),source=source,delayed=False)
+        out=empty_output(now,state)
+        out.update(calendar=cal,cost_bps=cost_bps,price_scoring=price_scoring)
+        ten=features.get(int(now.timestamp()),TEN_UNKNOWN) if ten_enabled else TEN_OFF
+        process(name,source,cache,now,state,out,lambda:q,seeds=seeds,ten=ten)
+        counts[f'below_{MIN_SCORE}']+=len(out.get('score_filtered',[]))
+        for w in out['watch_candidates']:
+            if w.get('ten_veto'):
+                counts['veto_observations']+=1
+        for w in out['research_setups']:
+            counts['delta_'+str(w.get('ten_delta',0))]+=1
+            counts['boll_'+str(w.get('boll_delta',0))]+=1
+            counts['burst_'+str(w.get('burst_delta',0))]+=1
+        if out.get('blocks'):
+            blocked+=1
+        ctx=out['contexts'][name+'|'+source]
+        for key,(p,alt) in list(fixed.items()):
+            advance(alt,cache,q,now,ctx)
+            if alt.get('ended_utc'):
+                p['fixed2_r']=alt.get('net_r')
+                p['fixed2_status']=alt['status']
+                del fixed[key]
+        ledger.extend(out['changes'])
+        for w in out['research_setups']:
+            p=state['tracked'][track_key(w)]
+            alt=copy.deepcopy(p)
+            alt.update(reference_tp1=p['reference_tp2'],reference_tp2=None)
+            fixed[(track_key(p),i)]=(p,alt)
+    end=frame.index[-1]+pd.Timedelta(minutes=15)
+    for p in state['tracked'].values():
+        advance(p,frames,None,end,{})
+        if 'ended_utc' not in p:
+            p['status']='样本末未决'
+        ledger.append(p)
+    for p,alt in fixed.values():
+        advance(alt,frames,None,end,{})
+        p.update(fixed2_r=alt.get('net_r'),fixed2_status=alt['status'] if alt.get('ended_utc') else '样本末未决')
+    paired=[p for p in ledger if p.get('net_r') is not None and p.get('fixed2_r') is not None]
+    def metrics_pair(rows):
+        return dict(split=summary_stats(rows,'net_r'),fixed2=summary_stats(rows,'fixed2_r'))
+    stats=dict(name=name,source=source,profile=profile(name),bars=len(frame),min_score=MIN_SCORE,
+               ten_day_enabled=ten_enabled,price_scoring=price_scoring,score_counts=dict(counts),
+               start=iso(frame.index[start_at]),end_exclusive=iso(end),cost_bps=cost_bps,
+               calendar='not supplied' if cal.get('skip_history') else 'local',blocked_checks=blocked,
+               signals=len(ledger),tp1=sum(p['tp1_hit'] for p in ledger),tp2=sum(p['tp2_hit'] for p in ledger),
+               exits=dict(Counter(p['status'] for p in ledger)),overall=metrics_pair(ledger),
+               same_entries=metrics_pair(paired),by_group={})
+    for k in sorted(set(group_id(p) for p in ledger)):
+        stats['by_group'][k]=metrics_pair([p for p in ledger if group_id(p)==k])
+    return stats,sorted(ledger,key=lambda x:x['start'])
+
+
+def main():
+    parser=argparse.ArgumentParser(description=f'胜利循环 {VERSION} ｜ 研究与提醒，不交易')
+    parser.add_argument('--backtest',metavar='CSV',help='15m历史回放，使用同一批入场比较两种退出方式')
+    parser.add_argument('--no-price-score',action='store_true',help='回测时关闭中轨和放量反向加分，分数门槛不变')
+    parser.add_argument('--no-ten-day',action='store_true',help='回测时停用十日评分，用于对照')
+    parser.add_argument('--name',default='CSV')
+    parser.add_argument('--source',default='CSV')
+    parser.add_argument('--cost-bps',type=float,default=5.)
+    parser.add_argument('--events',help='回测专用的历史经济事件 JSON')
+    parser.add_argument('--start',help='回测起点 UTC，文件可在起点之前包含预热数据')
+    parser.add_argument('--output',type=Path)
+    parser.add_argument('--demo-tp1',action='store_true',help='本地演示，不读写报告，不发消息')
+    args=parser.parse_args()
+    if args.demo_tp1:
+        print(demo_tp1())
+        return
+    if not args.backtest:
+        if args.no_price_score:parser.error('--no-price-score 仅用于回测')
+        if args.no_ten_day:parser.error('--no-ten-day 仅用于回测')
+        run(args.output or Path('reports'))
+        return
+    if '|' in args.name+args.source:
+        parser.error('品种和数据源不得包含 |')
+    folder=args.output or Path('backtests')
+    frame=read_candles(args.backtest,'15m')
+    stats,ledger=backtest(frame,args.name,args.source,args.cost_bps,args.start,
+                          local_book(args.events) if args.events else None,ten_enabled=not args.no_ten_day,price_scoring=not args.no_price_score)
+    write_atomic(folder/'signals.json',as_json(ledger))
+    write_atomic(folder/'summary.json',as_json(stats))
+    print(as_json({k:v for k,v in stats.items() if k!='by_group'}))
+
 
 if __name__=='__main__':
-    folder=Path('reports');folder.mkdir(exist_ok=True)
-    previous={}
-    try:previous=json.loads((folder/'latest.json').read_text(encoding='utf-8')).get('notification_state',{})
-    except (OSError,ValueError,AttributeError):pass
-    result=scan(previous); message=report(result,previous)
-    (folder/'latest.json').write_text(json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False)+'\n',encoding='utf-8')
-    (folder/'latest.md').write_text(message,encoding='utf-8')
-    print(message)
+    main()
+
+
