@@ -1,4 +1,4 @@
-"""胜利循环 V6.3.1. Public proxies only. No orders or account positions.
+"""胜利循环 V6.4.1. Public proxies only. No orders or account positions.
 
 python scanner.py             -> reports/latest.json and reports/latest.md
 python scanner.py --help      -> historical replay options
@@ -46,7 +46,7 @@ INDEX_ETFS={'Germany 40 - Cash':['EXS1.DE'], 'US NDAQ 100 - Cash':['QQQ'], 'Hong
 def volume_allowed(name,d):
     return name != 'NZD/USD' and (name not in INDEX_FUTURES or (d.attrs.get('futures',False) or d.attrs.get('etf',False)))
 
-VERSION = "V6.3.1"
+VERSION = "V6.4.1"
 TF = {'15m': 900, '1h': 3600, '1d': 86400}
 SECONDS = {'15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
 MIN_SCORE = 10  # Inclusive final score for new plans and watch candidates.
@@ -1288,7 +1288,216 @@ def signature(w):
     return w.get('trigger_utc') or w['reference_candle_close_utc']
 
 
-def begin(w,now):
+# Position management is a simulation. Fractions refer to a planned quantity,
+# never a proportion of account equity, buying power, collateral or leverage.
+PLAN64='scale64'
+ADD_AT=(.50,.75)
+ADD_SIZE=(2/6,1/6)
+VOLUME_MULTIPLE=3.
+VOLUME_HOURS=72
+
+
+def is_scaled(p):
+    return p.get('plan')==PLAN64
+
+
+def move_r(p,price,base=None):
+    e=p['reference_entry']
+    sign=1 if p['direction']=='Buy' else -1
+    return sign*(float(price)-(e if base is None else base))/abs(e-p['initial_stop'])
+
+
+def record_fill(p,kind,stamp,qty,price,reason):
+    """qty is a positive fraction of the original six-unit plan."""
+    p['fills'].append(dict(kind=kind,utc=iso(stamp),qty=float(qty),price=price,
+        remaining=p['remaining'],average=p['avg_entry'],stop=p['active_stop'],
+        reason=reason,realized_r=p['realized_r']))
+
+
+def reduce_position(p,qty,price,stamp,reason,kind='reduce'):
+    qty=min(qty,p['remaining'])
+    if qty<=0:
+        return
+    if price is not None:
+        risk=abs(p['reference_entry']-p['initial_stop'])
+        p['realized_r']+=qty*(move_r(p,price,p['avg_entry'])-p['fee_per_unit']/risk)
+    else:
+        p['missing_fill']=True
+    p['remaining']=max(0.,p['remaining']-qty)
+    record_fill(p,kind,stamp,qty,price,reason)
+
+
+def init_scale(p):
+    entry=p['reference_entry']
+    p.update(plan=PLAN64,remaining=.5,avg_entry=entry,realized_r=0.,
+             fee_per_unit=entry*p['cost_bps']/10000,adds=0,fills=[],
+             proven=False,cut=False,volume_lock=None,last_review=None)
+    record_fill(p,'open',p['start'],.5,entry,'试仓 3/6')
+
+
+def volume_check(p,bars,now):
+    """Use the first qualifying completed daily or signal bar following entry."""
+    if p.get('volume_lock'):
+        return
+    candidates=[]
+    valid=[]
+    for tf in (p['timeframe'],'1d'):
+        d=bars.get(tf)
+        if (d is None or len(d)<21 or 'volume' not in d or not volume_allowed(p['name'],d)
+                or ' cfd ' in p['proxy_source'].lower() or ' twelve ' in p['proxy_source'].lower()):
+            continue
+        step=pd.Timedelta(seconds=SECONDS[tf])
+        total=int(d.index.searchsorted(now-step,side='right'))
+        if total<21:
+            continue
+        v=d.volume.iloc[:total].to_numpy(dtype=float)
+        clean=np.isfinite(v)&(v>0)
+        if clean[-21:].all() and now-d.index[total-1]<2*step:
+            valid.append(tf)
+        first=max(20,int(d.index.searchsorted(utc(p['start'])-step,side='right')))
+        for i in range(first,total):
+            stamp=d.index[i]+step
+            if stamp>utc(p['until']) or not clean[i-20:i+1].all():
+                continue
+            ratio=float(v[i]/v[i-20:i].mean())
+            if math.isfinite(ratio) and ratio>=VOLUME_MULTIPLE:
+                candidates.append((stamp,-ratio,tf))
+                break
+    p['volume_checked']=valid
+    if candidates:
+        stamp,negative,tf=min(candidates)
+        limit=stamp+pd.Timedelta(hours=VOLUME_HOURS)
+        p['volume_lock']=dict(utc=iso(stamp),timeframe=tf,ratio=-negative,
+                              deadline=iso(limit),processed=False)
+        p['until']=iso(min(utc(p['until']),limit))
+
+
+def try_add(p,quote,now,close,context,ten):
+    """At most one increment per observation, with a tighter protective stop first."""
+    i=p['adds']
+    side=p['direction']
+    sign=1 if side=='Buy' else -1
+    if i>=2 or p['cut'] or p['tp1_hit'] or p['volume_lock'] or p.get('weak'):
+        return
+    if not p.get('volume_checked') or p.get('score',0)<MIN_SCORE:
+        return
+    if context.get('direction')!=side or any(context.get('frames',{}).get(t)!=side for t in ('15m','1h','4h')):
+        return
+    if ten.get('status') in ('failed','pending','unavailable') or ten.get('direction') not in (None,side):
+        return
+    px=float(quote['price'])
+    if min(move_r(p,px),move_r(p,close))<ADD_AT[i] or max(move_r(p,px),move_r(p,close))>=1.:
+        return
+    if sign*(px-p['fills'][-1]['price'])<=0:
+        return
+    initial=p['reference_entry']
+    risk=abs(initial-p['initial_stop'])
+    try:
+        spread=float(quote.get('cmc_spread') or 0)
+        if quote.get('bid') is not None or quote.get('ask') is not None:
+            bid,ask=float(quote['bid']),float(quote['ask'])
+            if not 0<bid<=px<=ask or not math.isfinite(ask):
+                return
+            spread=max(spread,ask-bid)
+    except (ValueError,TypeError,KeyError):
+        return
+    if not math.isfinite(spread) or spread<0:
+        return
+    fee=max(px*p['cost_bps']/10000,spread)
+    if fee>.15*risk or sign*(px-p['avg_entry'])<=p['fee_per_unit']:
+        return
+    qty=ADD_SIZE[i]
+    total=p['remaining']+qty
+    if total>1.+1e-10:
+        return
+    avg=(p['avg_entry']*p['remaining']+px*qty)/total
+    cost=(p['fee_per_unit']*p['remaining']+fee*qty)/total
+    # First add protects the original entry. Second protects the old blended entry.
+    stop=initial if i==0 else p['avg_entry']
+    if sign*(stop-p['active_stop'])<0 or sign*(px-stop)<=3*spread:
+        return
+    loss=total*(sign*(avg-stop)+cost)/risk-p['realized_r']
+    if not math.isfinite(loss) or loss>1.:
+        return
+    p.update(avg_entry=avg,fee_per_unit=cost,remaining=min(1.,total),
+             active_stop=stop,adds=i+1,last_adjusted=iso(now),risk_at_stop_r=loss)
+    record_fill(p,'add',now,qty,px,'顺势加码 '+('2/6' if i==0 else '1/6'))
+
+
+def review_position(p,bars,q,now,context,ten,blocked):
+    """Review only a fresh 15m close. Exits and cuts take priority over additions."""
+    if not is_scaled(p) or p.get('ended_utc'):
+        return
+    lock=p['volume_lock']
+    current=quote_ok(q,now,p['start']) and utc(q['utc'])>=utc(p.get('last_tick') or p['start'])
+    px=float(q['price']) if current else None
+    if lock and (p['tp1_hit'] or p['cut']):
+        lock['processed']=True
+    if p['tp1_hit']:
+        return
+
+    def volume_cut():
+        if lock and not lock['processed']:
+            if current and utc(q['utc'])>=utc(lock['utc']):
+                p['cut']=True
+                reduce_position(p,p['remaining']/2,px,now,'巨量减半')
+                lock['processed']=True
+            else:
+                p['status']='巨量待核价'
+
+    data=bars.get('15m')
+    if not fresh_bar(data,'15m',now):
+        volume_cut()
+        return
+    stamp=data.index[-1]+pd.Timedelta(minutes=15)
+    start=utc(p['start'])
+    if data.index[-1]<start or (p['last_review'] and stamp<=utc(p['last_review'])):
+        volume_cut()
+        return
+    step=pd.Timedelta(seconds=SECONDS[p['timeframe']])
+    closes=data.loc[data.index>=start,'close']
+    if p.get('last_review'):
+        closes=closes.loc[closes.index>=utc(p['last_review'])]
+    if not closes.empty and not p['proven']:
+        peak=closes.max() if p['direction']=='Buy' else closes.min()
+        p['proven']=bool(move_r(p,peak)>=ADD_AT[0])
+    if not current or utc(q['utc'])<stamp:
+        p['status']='行情待核实'
+        volume_cut()
+        return
+    p['last_review']=iso(stamp)
+    two=(len(data)>=2 and data.index[-2]>=start and
+         data.index[-1]-data.index[-2]==pd.Timedelta(minutes=15))
+    against=max(move_r(p,x,p['avg_entry']) for x in (data.close.iloc[-2],data.close.iloc[-1],px)) if two else 0.
+    waiting=not p['proven']
+    if against<=-.50 or (waiting and stamp>=start+2*step):
+        close_trade(p,'持续逆向清仓' if against<=-.50 else '方向未确认清仓',now,px)
+        return
+    if lock and not lock['processed']:
+        volume_cut()
+        return
+    if not p['cut'] and (against<=-.25 or (waiting and stamp>=start+step)):
+        p['cut']=True
+        reason='持续逆向减半' if against<=-.25 else '方向未确认减半'
+        reduce_position(p,p['remaining']/2,px,now,reason)
+        return
+    if not blocked and p['proven'] and p['status']!='行情待核实':
+        try_add(p,q,now,float(data.close.iloc[-1]),context,ten)
+
+
+def scale_alerts(p,out,offset):
+    if not is_scaled(p):
+        return
+    for fill in p['fills'][offset:]:
+        if fill['kind'] not in ('add','reduce') or p.get('ended_utc'):
+            continue
+        out.setdefault('position_alerts',[]).append(dict(
+            id=track_key(p)+'|'+p['start']+'|'+fill['utc']+'|'+fill['kind'],
+            name=p['name'],timeframe=p['timeframe'],direction=p['direction'],
+            manual_only=True,proxy_source=p['proxy_source'],**fill))
+
+
+def begin(w,now,managed=True):
     keys=('name','proxy_source','direction','mode','score','timeframe','reference_entry',
           'reference_stop','reference_tp1','reference_tp2','reference_candle_close_utc',
           'trigger_price','trigger_utc','score_parts','rr_tp1','rr_tp2')
@@ -1305,6 +1514,8 @@ def begin(w,now):
     trade.update(active_stop=trade['reference_stop'],initial_stop=trade['reference_stop'],
                  tp1_notified=False,plan='split61',remaining=1.0,
                  cost_bps=w.get('cost_bps',0.),regime=w.get('regime'),profile=w.get('profile'))
+    if managed:
+        init_scale(trade)
     return trade
 
 
@@ -1338,8 +1549,13 @@ def migrate(p):
 def reach_one(p,stamp):
     if p['tp1_hit']:
         return
-    p.update(tp1_hit=True,tp1_utc=iso(stamp),remaining=.5,active_stop=p['reference_entry'],
-             status='TP1首次触及')
+    if is_scaled(p):
+        p['active_stop']=p['avg_entry']
+        p['proven']=True
+        reduce_position(p,p['remaining']/2,p['reference_tp1'],stamp,'TP1止盈一半','tp1')
+    else:
+        p.update(remaining=.5,active_stop=p['reference_entry'])
+    p.update(tp1_hit=True,tp1_utc=iso(stamp),status='TP1首次触及')
     first_outcome(p,'TP1',stamp)
 
 
@@ -1347,6 +1563,12 @@ def close_trade(p,reason,stamp,price=None):
     if p.get('ended_utc'):
         return
     finish(p,reason,stamp)
+    if is_scaled(p):
+        reduce_position(p,p['remaining'],price,stamp,reason,'exit')
+        if price is not None and not p.get('missing_fill'):
+            p['exit_price']=float(price)
+            p['net_r']=float(p['realized_r'])
+        return
     p['remaining']=0.
     if price is not None:
         p['exit_price']=float(price)
@@ -1411,6 +1633,8 @@ def touch(p,low,high,stamp,opening=None,closing=None):
 def advance(p,bars,q,now,context):
     migrate(p)
     p['status']='持续'
+    if is_scaled(p):
+        volume_check(p,bars,now)
     start,cutoff,checked=utc(p['start']),utc(p['until']),utc(p['checked_to'])
     end=min(now,cutoff)
     available=[t for t in SECONDS if t in bars and len(bars[t]) and SECONDS[t]<=SECONDS[p['timeframe']]]
@@ -1434,6 +1658,13 @@ def advance(p,bars,q,now,context):
             p['checked_to']=iso(b)
             # Ignore pre-entry highs/lows and any part of a bar before a live hit.
             partial=a<checked or (p.get('tp1_utc') and a<utc(p['tp1_utc'])<b)
+            # An intrabar add must never apply its tighter stop to earlier wicks.
+            if p.get('last_adjusted') and a<utc(p['last_adjusted'])<b:
+                if (min(row.low,row.high)<=p['active_stop']<=max(row.low,row.high)
+                        and sign*(mark-p['active_stop'])>0):
+                    close_trade(p,'加码同根顺序不明',b)
+                    return
+                partial=True
             if partial:
                 if p.get('tp1_utc') and b<=utc(p['tp1_utc']):
                     checked=b
@@ -1458,10 +1689,15 @@ def advance(p,bars,q,now,context):
                         return
     if now>=cutoff:
         known=available and (cutoff-checked).total_seconds()<SECONDS[available[0]]
-        close_trade(p,'已过期' if known else '缺数据到期',cutoff,mark if known else None)
+        reason='已过期' if known else '缺数据到期'
+        if p.get('volume_lock'):
+            reason='巨量到期清仓' if known else '巨量到期清仓·价格待核实'
+        close_trade(p,reason,cutoff,mark if known else None)
         return
     fresh=available and fresh_bar(bars[available[0]],available[0],now)
-    if quote_ok(q,now,start) and utc(q['utc'])>max(checked,utc(p.get('last_tick') or p['start'])):
+    # At an exact 15m boundary a distinct next-open quote can gap through a target.
+    if quote_ok(q,now,start) and utc(q['utc'])>utc(p.get('last_tick') or p['start']) and (
+            utc(q['utc'])>checked or (is_scaled(p) and utc(q['utc'])==checked)):
         tick=float(q['price'])
         touch(p,tick,tick,utc(q['utc']))
         p['last_tick']=q['utc']
@@ -1493,6 +1729,7 @@ def collect_tp1(p,out,now):
     name=p['name']
     fmt=lambda x:format_price(x,name)
     event_id=track_key(p)+'|'+p['start']+'|TP1'
+    basis=p.get('avg_entry',p['reference_entry'])
     title=f"🔔 TP1 已触及 ｜ {name} {p['timeframe']} {side_cn(p['direction'])} ｜ {MODES[p['mode']]}"
     detail=f"参考 TP1 {fmt(p['reference_tp1'])} ｜ 检出于 {nz(now)} 新西兰"
     actionable=not p.get('ended_utc') and p['status']!='行情待核实'
@@ -1501,11 +1738,14 @@ def collect_tp1(p,out,now):
         body=(f"请先核对成交。按计划止盈50%后，将余下50%的止损{move}到实际成本附近。\n"
               f"原SL {fmt(p['initial_stop'])} → 参考成本 {fmt(p['reference_entry'])} ｜ TP2 {fmt(p['reference_tp2'])}\n"
               "以实际成交均价和费用为准，需手动调整。")
+        if is_scaled(p):
+            body=(f"核对成交，按计划止盈现有仓位的50%，余仓止损手动{move}到实际加权成本附近。\n"
+                  f"模拟均价 {fmt(basis)} ｜ TP2 {fmt(p['reference_tp2'])} ｜ 以实际成交和费用为准。")
     else:
         body=f"当前状态为{p['status']}，请核对实际成交和剩余仓位。"
     out['tp1_alerts'].append(dict(id=event_id,name=name,timeframe=p['timeframe'],
         direction=p['direction'],mode=p['mode'],proxy_source=p['proxy_source'],tp1_utc=p.get('tp1_utc'),
-        initial_stop=p['initial_stop'],reference_cost=p['reference_entry'],tp2=p['reference_tp2'],
+        initial_stop=p['initial_stop'],reference_cost=basis,tp2=p['reference_tp2'],
         manual_only=True,actionable=actionable,text='\n'.join([title,detail,body])))
 
 
@@ -1533,7 +1773,7 @@ def statistics(groups):
 def empty_output(now,state):
     return dict(version=VERSION,min_score=MIN_SCORE,scan_utc=iso(now),timezone='UTC',type='public_proxy_research_only',
                 cmc_quotes_verified=False,high_quality_signals=[],assets=[],risk_context={},
-                watch_candidates=[],research_setups=[],double_alerts=[],conflicts=[],
+                watch_candidates=[],research_setups=[],position_alerts=[],double_alerts=[],conflicts=[],
                 active_boll={},ended_boll=[],boll_alerts=[],changes=[],contexts={},
                 notification_state=state,issues=[])
 
@@ -1561,24 +1801,16 @@ def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None
             if feature.get('burst'):
                 out.setdefault('volume_events',[]).append(dict(name=name,source=src,timeframe=tf,
                     bonus_direction='Buy' if feature['burst']=='down' else 'Sell',**feature))
-    for key,p in old.items():
-        advance(p,bars,q,now,ctx)
-        collect_tp1(p,out,now)
-        count_result(state,p)
-        if p.get('ended_utc'):
-            out['changes'].append(p)
-            del state['tracked'][key]
+    managed=out.get('managed',True)
     block='成本配置待核实' if out.get('config_hold') else block_event(name,now,out.get('calendar',{}))
-    if block:
-        if block not in out['blocks']:
-            out['blocks'].append(block)
-        return
+    if block and block not in out['blocks']:
+        out['blocks'].append(block)
     if ten is None:
-        ten=ten_at(name,bars.get('15m'),now) if seeds else TEN_UNKNOWN
+        ten=ten_at(name,bars.get('15m'),now) if (seeds or old) and not block else TEN_UNKNOWN
     ctx['ten_day']=ten
     current=[]
     features={}
-    for seed in seeds:
+    for seed in (() if block else seeds):
         w=dict(seed,name=name,proxy_source=src)
         if w['timeframe'] not in ('1h','4h'):
             continue
@@ -1602,6 +1834,22 @@ def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None
                 continue
         current.append(w)
     out['conflicts'].extend(resolve_conflicts(current))
+    for key,p in old.items():
+        offset=len(p.get('fills',[]))
+        advance(p,bars,q,now,ctx)
+        mixed=any(w.get('conflict') or w['direction']!=p['direction'] for w in current)
+        review_position(p,bars,q,now,ctx,ten,bool(block or mixed))
+        scale_alerts(p,out,offset)
+        collect_tp1(p,out,now)
+        count_result(state,p)
+        if p.get('ended_utc'):
+            out['changes'].append(p)
+            del state['tracked'][key]
+    if block:
+        return
+    if managed:
+        # One plan per instrument, even when several timeframes/feeds qualify.
+        current.sort(key=lambda w:(w['setup_ready'],w['score']),reverse=True)
     for w in current:
         if w['score']<MIN_SCORE:
             out.setdefault('score_filtered',[]).append(w)
@@ -1619,8 +1867,11 @@ def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None
             w.update(setup_ready=False,entry_issue='已有反方向跟踪，未确认反转')
         if w.get('conflict'):
             w['entry_issue']='同周期多空冲突'
+        if managed and w['setup_ready'] and any(
+                x['name']==name for x in [*state['tracked'].values(),*out['changes']]):
+            w.update(setup_ready=False,entry_issue='已有计划或本轮刚退出，不重复开仓')
         if w['setup_ready']:
-            p=begin(w,now)
+            p=begin(w,now,managed=managed)
             state['tracked'][key]=p
             state['seen'][key]=sig
             state['watching'].pop(key,None)
@@ -1798,44 +2049,247 @@ def side_cn(direction):
     return {'Buy':'🟢 多','Sell':'🔴 空','Flat':'震荡'}.get(direction,'待定')
 
 
+ASSET_LABELS = {
+    'US NDAQ 100 - Cash':'纳指', 'Gold - Cash':'黄金', 'Silver - Cash':'白银',
+    'Bitcoin (USD)':'比特币', 'Ethereum (USD)':'以太坊', 'Germany 40 - Cash':'德指',
+    'Hong Kong 50 - Cash':'恒生', 'Crude Oil West Texas - Cash':'WTI原油',
+}
+TF_LABELS = {'15m':'15分钟','1h':'1H','4h':'4H','1d':'日线'}
+
+
+def issue_summary(issues):
+    """Short quote and bar labels only. Operational alerts are handled separately."""
+    data,other=[],[]
+    for issue in dict.fromkeys(issues):
+        if issue.startswith('已开启V6独立跟踪，'):
+            continue  # Keep the migration notice in latest.json.
+        for name,label in ASSET_LABELS.items():
+            if not issue.startswith(name+' '):
+                continue
+            detail=issue[len(name)+1:]
+            frames=detail.split(',')
+            if detail=='报价未核实':
+                data.append(label+'报价')
+            elif all(tf in TF_LABELS for tf in frames):
+                data.append(label+('/'.join(TF_LABELS[t] for t in frames) if set(frames)!=set(SECONDS) else '全部周期'))
+            else:
+                other.append(issue)
+            break
+        else:
+            other.append(issue)
+    return data,other
+
+
+def event_lines(data):
+    """Render stored news windows in Auckland time without re-running the alert logic."""
+    day=nz(data['scan_utc'])[:5]
+    sections={}
+    active=[]
+    for ev in data.get('news_alerts',[]):
+        if not all(key in ev for key in ('stage','title','scope','event_utc','pause_utc','until_utc')):
+            sections.setdefault('',[]).append(ev['text'])
+            continue
+        stage=ev['stage']
+        at,start,stop=[nz(ev[k]) for k in ('event_utc','pause_utc','until_utc')]
+        if stage in ('提前预警','补发预警'):
+            heading='⚠️ '+stage
+        else:
+            heading='⚠️ 今日重大事件' if at[:5]==day else '⚠️ 跨日重大事件'
+        rows=sections.setdefault(heading,[])
+        title=ev['title']
+        cc=ev.get('id','').split('|')[0]
+        if cc and (cc!='USD' or not title.startswith(('美国','FOMC'))):
+            title=cc+' '+title
+        when=at[6:] if at[:5]==day else at
+        if start[:5]==stop[:5]:
+            period=(start[6:] if start[:5]==day else start)+'–'+stop[6:]
+        else:
+            period=start+'–'+stop
+        if stage=='暂停新入场':
+            marker='⛔ 已暂停新入场'
+            active.append(ev)
+        elif stage=='今日已过保护时段':
+            marker='本次暂停已结束'
+        else:
+            marker='🔴 暂停新入场'
+        rows.extend([when+' '+title, f"{marker} {period}（{ev['scope']}）"])
+    lines=[]
+    for heading,rows in sections.items():
+        lines.append('')
+        if heading:
+            lines.append(heading)
+        lines.extend(rows)
+    return lines,active
+
+
+def position_lines(w,alerts):
+    """Always prefix sizes with simulated/plan context. Do not imply a broker fill."""
+    if not is_scaled(w):
+        return []
+    fmt=lambda x: format_price(x,w['name'])
+    pct=f"{w['remaining']*100:.1f}".removesuffix('.0')+'%'
+    rows=[]
+    if w['status']=='新增':
+        rows.append('模拟试仓 3/6（计划量的50%）')
+    else:
+        rows.append(f"模拟余仓 {pct} ｜ 均价 {fmt(w['avg_entry'])}")
+    own=[a for a in alerts if a['id'].startswith(track_key(w)+'|'+w['start']+'|')]
+    for a in own:
+        if a['kind']=='add':
+            rows.append(f"➕ {a['reason']} @ {fmt(a['price'])} ｜ 仅限已有前笔，先核对并收紧SL")
+        else:
+            rows.append(f"🔻 {a['reason']} @ {fmt(a['price'])} ｜ 停止加仓")
+    lock=w.get('volume_lock')
+    if lock:
+        tf=TF_LABELS.get(lock['timeframe'],lock['timeframe'])
+        rows.append(f"⚠️ {tf}巨量 {lock['ratio']:.1f}倍 ｜ 禁加仓，最迟 {nz(w['until'])} NZ 清仓")
+        if not lock['processed']:
+            rows.append('巨量减仓待核价，请手动核对')
+    elif w['cut'] and not any(a['kind']=='reduce' for a in own):
+        rows.append('已减仓，禁止补仓')
+    elif 'volume_checked' in w and not w['volume_checked'] and not w['tp1_hit']:
+        rows.append('量能待核实，暂停加仓')
+    if not w['tp1_hit'] and not w['proven'] and w['status']=='行情待核实':
+        rows.append('无法核实减仓或退出条件，请检查实际持仓')
+    return rows
+
+
+def market_bias(item,data):
+    """Read this scan's already calculated trend. Never infer a trade from a score."""
+    name=item['name']
+    sources=item.get('timeframe_sources',{})
+    src=sources.get('4h')
+    failed=('待核实','')
+    if not src or name+' 报价未核实' in data.get('issues',[]):
+        return failed
+    ctx=data.get('contexts',{}).get(name+'|'+src,{})
+    now=utc(data['scan_utc'])
+
+    def bar_side(tf):
+        if sources.get(tf)!=src or item.get('session_status',{}).get(tf)!='可用':
+            return None
+        stamp=item.get('candle_close_utc',{}).get(tf)
+        if not stamp or not 0<=(now-utc(stamp)).total_seconds()<SECONDS[tf]:
+            return None
+        return ctx.get('frames',{}).get(tf)
+
+    four,day,hour,short=(bar_side(t) for t in ('4h','1d','1h','15m'))
+    if not four or not (day or hour):
+        return failed
+    if any(c.get('name')==name and c.get('proxy_source')==src
+           for c in data.get('conflicts',[])):
+        return '待确认','多空冲突'
+    if ctx.get('status')=='原趋势减弱，反转待确认':
+        return '待确认','反转未确认'
+    sides=('Buy','Sell')
+    if four in sides and day in sides and day!=four:
+        return '待确认','4H与日线相反'
+    if four=='Flat':
+        return ('震荡','') if 'Flat' in (hour,day) else ('待确认','4H不明确')
+    if not (four==day or (day not in sides and four==hour)):
+        return ('待确认','周期分歧') if hour and day else failed
+    if ctx.get('direction')!=four or four not in sides:
+        return '待确认',''
+    tags=[]
+    if not day:
+        tags.append('仅1H确认')
+    if hour in sides and hour!=four:
+        tags.append('1H逆向')
+    elif short in sides and short!=four:
+        tags.append('15分反弹' if four=='Sell' else '15分回调')
+    return ('偏多' if four=='Buy' else '偏空'),'，'.join(tags)
+
+
+def bias_lines(data,shown):
+    """Summarize instruments not already covered in the detailed report."""
+    groups={'偏多':[], '偏空':[], '震荡':[], '待确认':[], '待核实':[]}
+    icons={'偏多':'🟢','偏空':'🔴','震荡':'⚪','待确认':'🟡','待核实':'⚠️'}
+    seen=set(shown)
+    for item in data.get('assets',[]):
+        name=item.get('name')
+        if name not in ASSET_LABELS or name in seen:
+            continue
+        seen.add(name)
+        kind,note=market_bias(item,data)
+        groups[kind].append(ASSET_LABELS[name]+('（'+note+'）' if note else ''))
+    rows=[icons[k]+' '+k+' ｜ '+'、'.join(names) for k,names in groups.items() if names]
+    return ['','🧭 方向参考 · 仅观察',*rows] if rows else []
+
+
 def report(data,previous=None):
-    lines=['📊 胜利循环 '+VERSION+' ｜ '+nz(data['scan_utc'])+' 新西兰',
-           f'新信号 ≥{MIN_SCORE}分 · 代理行情 · CMC报价及成本未核实']
+    """Compact push text. The full state, statistics and diagnostics stay in JSON."""
+    lines=['📊 胜利循环 '+VERSION, nz(data['scan_utc'])+' 新西兰时间']
     for notice in data.get('tp1_alerts',[]):
         lines.extend(['',notice['text']])
-    for event in data.get('news_alerts',[]):
-        lines.extend(['',event['text']])
-    if not data.get('tp1_alerts'):
-        lines.append('新计划分两段各50% · 止损调整需手动执行')
+    news,active=event_lines(data)
+    lines.extend(news)
+
+    problems,alerts=issue_summary(data.get('issues',[]))
+    blocks=list(dict.fromkeys(data.get('blocks',[])))
+    all_paused=any(e['scope']=='全部8个品种' for e in active)
+    if data.get('calendar',{}).get('ok') is False:
+        all_paused=True
+        if '重大事件日历未核实，暂停新计划' not in blocks:
+            blocks.append('重大事件日历未核实，暂停新计划')
+    if data.get('config_hold') and '成本配置待核实' not in blocks:
+        blocks.append('成本配置待核实')
+    for reason in blocks:
+        # Suppress only a duplicate of an event already shown as active.
+        if ' ｜ 暂停新增至 ' in reason and any(
+                e['title'] in reason and nz(e['until_utc'])+' NZ（含）' in reason for e in active):
+            continue
+        if reason=='重大事件日历未核实，暂停新计划':
+            alerts=[a for a in alerts if a!='重大事件日历未核实，新信号暂缓']
+        if reason=='成本配置待核实':
+            reason='成本配置无效，暂停新计划'
+            alerts=[a for a in alerts if not a.startswith('VC_COST_BPS 无效')]
+        if '暂停新计划' in reason:
+            all_paused=True
+        lines.append('⏸ '+reason)
     if data.get('price_scoring') is False:
-        lines.append('中轨及放量反向评分已关闭')
+        alerts.append('中轨及放量反向评分已关闭')
     if data.get('ten_day_enabled') is False:
-        lines.append('十日评分已关闭')
-    if data.get('cost_bps') is not None:
-        lines.append(f"往返成本假设 {data['cost_bps']:g} 基点，已有买卖价时取较高值")
+        alerts.append('十日评分已关闭')
+    for message in alerts:
+        lines.append('⚠️ '+message)
+
+    lines.extend(['',f'📈 交易信号 ≥{MIN_SCORE}分'])
     buckets={}
     def emit(w,*rows):
-        k=w['name']+'|'+w['proxy_source']
-        buckets.setdefault(k,[]).extend(rows)
+        buckets.setdefault((w['name'],w['proxy_source']),[]).extend(rows)
     def short(w):
-        if w['score'] < MIN_SCORE:
-            return f"旧计划跟踪 · {w['timeframe']} {side_cn(w['direction'])} {MODES[w['mode']]}"
-        text=f"{w['timeframe']} {side_cn(w['direction'])} {w['score']:g}/{w.get('score_max',10)}分 {MODES[w['mode']]}"
-        extra=' '.join(filter(None,[ten_text(w),price_text(w)]))
-        return text+(' ｜ '+extra if extra else '')
+        tf=TF_LABELS.get(w['timeframe'],w['timeframe'])
+        detail=f"{tf} {side_cn(w['direction'])}"
+        if w['score']<MIN_SCORE:
+            return '旧计划跟踪 · '+detail+' '+MODES[w['mode']]
+        label=f"{detail} {w['score']:g}/{w.get('score_max',10)}分 {MODES[w['mode']]}"
+        if w.get('ten_delta')==2:
+            label+=' · 十日回踩'
+        if w.get('burst_delta'):
+            label+=' · 放量反向+1'
+        return label
     for w in data.get('changes',[]):
         after='（此前已到TP1）' if w.get('tp1_hit') and w['status'] not in ('TP1','TP2') else ''
-        emit(w,'结束 · '+short(w)+' · '+w['status']+after)
+        reason=w['status']
+        if is_scaled(w):
+            if w.get('missing_fill'):
+                reason+='，请立即核对实际持仓'
+            elif reason=='已过期':
+                reason='到期清仓'
+            if w.get('exit_price') is not None:
+                reason+=' @ '+format_price(w['exit_price'],w['name'])
+        emit(w,'结束 · '+short(w)+' · '+reason+after)
     for w in data.get('tracked',[]):
         mark=w['status']
         if mark=='TP1首次触及':
             mark='余仓跟踪'
         if w.get('tp1_hit') and 'TP1' not in mark and mark!='余仓跟踪':
-            mark+=' · TP1后，余仓按成本线跟踪'
+            mark+=' · TP1后余仓'
         prices='  '.join(label+' '+format_price(w[k],w['name']) for label,k in
-                         [('参考','reference_entry'),('SL参考','active_stop'),
+                         [('参考入场','reference_entry'),('SL','active_stop'),
                           ('TP1','reference_tp1'),('TP2','reference_tp2')])
-        emit(w,mark+' · '+short(w)+' ｜ '+nz(w['start']),prices)
+        extra=position_lines(w,data.get('position_alerts',[]))
+        emit(w,mark+' · '+short(w),prices,*extra)
     for w in data.get('watch_candidates',[]):
         if w['setup_ready'] or w.get('conflict') or w['score']<MIN_SCORE:
             continue
@@ -1848,35 +2302,20 @@ def report(data,previous=None):
                 parts.append(side_cn(direction)+' '+','.join(shown))
         if parts:
             emit(c,'⚖️ '+c['timeframe']+' 多空冲突，仅观察 ｜ '+' / '.join(parts))
-    for k,rows in buckets.items():
-        name,src=k.split('|',1)
-        lines.extend(['','📌 '+name+' ｜ '+src])
-        ctx=data['contexts'].get(k)
-        if ctx:
-            tf='  '.join(t+' '+side_cn(v) for t,v in ctx['frames'].items() if v)
-            lines.append('主趋势 '+side_cn(ctx['direction'])+' ｜ '+ctx['status'])
-            if tf:
-                lines.append(tf)
+    for (name,source),rows in buckets.items():
+        label=ASSET_LABELS.get(name,name)
+        # Keep the exact feed next to any quoted prices, not in every empty report.
+        lines.append('📌 '+label+' ｜ '+source)
         lines.extend(rows)
-    # The raw observations stay in JSON. A qualifying signal shows its own
-    # volume bonus through price_text, never a separate unscored trade idea.
-    if not buckets and not data.get('tp1_alerts'):
-        lines.append(f'本轮没有达到{MIN_SCORE}分的候选或在跟踪的信号。')
-    for reason in sorted(set(data.get('blocks',[]))):
-        lines.append('⏸ '+reason)
-    totals=data['statistics']['overall']
-    if totals['resolved'] or totals['other']:
-        rate=f"{totals['tp1_first_pct']:.1f}%" if totals['resolved'] else '—'
-        lines.append(f"累计先到TP1 {rate} ｜ 明确 {totals['resolved']} ｜ 其他 {totals['other']}")
-    issues=data.get('issues',[])
-    if issues:
-        unique=list(dict.fromkeys(issues))
-        if previous and sorted(unique)==previous.get('issue_keys'):
-            lines.append(f'⚠ {len(unique)}项数据异常或休市仍在持续。')
-        else:
-            lines.append('⚠ 数据不足、过期或休市 ｜ '+' / '.join(unique))
-    elif previous and previous.get('issue_keys'):
-        lines.append('数据已恢复。')
+    if any(is_scaled(w) for w in data.get('tracked',[])+data.get('changes',[])):
+        lines.append('仅模拟提醒，实际仓位与止损需手动核对。')
+    if not buckets:
+        lines.append('本轮暂停新增信号。' if all_paused else '暂无符合条件的交易机会。')
+    lines.extend(bias_lines(data,{name for name,_ in buckets}))
+    if problems:
+        lines.extend(['','⚠️ 数据异常 ｜ '+'、'.join(problems)])
+    elif previous and issue_summary(previous.get('issue_keys',[]))[0]:
+        lines.extend(['','数据已恢复。'])
     return '\n'.join(lines)+'\n'
 
 
@@ -2019,7 +2458,7 @@ def summary_stats(rows,key):
                 mean_r=round(float(np.mean(values)),4) if values else None)
 
 
-def backtest(frame,name,source='CSV',cost_bps=5.,start=None,calendar=None,ten_enabled=True,price_scoring=True):
+def backtest(frame,name,source='CSV',cost_bps=5.,start=None,calendar=None,ten_enabled=True,price_scoring=True,managed=True):
     """15m base with trailing features, complete 1h/4h/1d bars and paired exit paths."""
     if not math.isfinite(cost_bps) or cost_bps<0:
         raise ValueError('成本基点必须非负')
@@ -2067,7 +2506,7 @@ def backtest(frame,name,source='CSV',cost_bps=5.,start=None,calendar=None,ten_en
             seeds=evaluate(name,cache,now=now)[0] if positions['1d'][i]>=60 else []
         q=dict(price=float(frame.open.iloc[i]),utc=iso(now),source=source,delayed=False)
         out=empty_output(now,state)
-        out.update(calendar=cal,cost_bps=cost_bps,price_scoring=price_scoring)
+        out.update(calendar=cal,cost_bps=cost_bps,price_scoring=price_scoring,managed=managed)
         ten=features.get(int(now.timestamp()),TEN_UNKNOWN) if ten_enabled else TEN_OFF
         process(name,source,cache,now,state,out,lambda:q,seeds=seeds,ten=ten)
         counts[f'below_{MIN_SCORE}']+=len(out.get('score_filtered',[]))
@@ -2090,7 +2529,7 @@ def backtest(frame,name,source='CSV',cost_bps=5.,start=None,calendar=None,ten_en
         ledger.extend(out['changes'])
         for w in out['research_setups']:
             p=state['tracked'][track_key(w)]
-            alt=copy.deepcopy(p)
+            alt=begin(w,now,managed=False)
             alt.update(reference_tp1=p['reference_tp2'],reference_tp2=None)
             fixed[(track_key(p),i)]=(p,alt)
     end=frame.index[-1]+pd.Timedelta(minutes=15)
@@ -2106,6 +2545,9 @@ def backtest(frame,name,source='CSV',cost_bps=5.,start=None,calendar=None,ten_en
     def metrics_pair(rows):
         return dict(split=summary_stats(rows,'net_r'),fixed2=summary_stats(rows,'fixed2_r'))
     stats=dict(name=name,source=source,profile=profile(name),bars=len(frame),min_score=MIN_SCORE,
+               position_model=PLAN64 if managed else 'split61',
+               position_actions=dict(Counter(f['kind'] for r in ledger for f in r.get('fills',[]))),
+               volume_locks=sum(bool(r.get('volume_lock')) for r in ledger),
                ten_day_enabled=ten_enabled,price_scoring=price_scoring,score_counts=dict(counts),
                start=iso(frame.index[start_at]),end_exclusive=iso(end),cost_bps=cost_bps,
                calendar='not supplied' if cal.get('skip_history') else 'local',blocked_checks=blocked,
@@ -2120,6 +2562,7 @@ def backtest(frame,name,source='CSV',cost_bps=5.,start=None,calendar=None,ten_en
 def main():
     parser=argparse.ArgumentParser(description=f'胜利循环 {VERSION} ｜ 研究与提醒，不交易')
     parser.add_argument('--backtest',metavar='CSV',help='15m历史回放，使用同一批入场比较两种退出方式')
+    parser.add_argument('--legacy-exit',action='store_true',help='回测专用，按 V6.3.2 原仓位和退出方式独立回放')
     parser.add_argument('--no-price-score',action='store_true',help='回测时关闭中轨和放量反向加分，分数门槛不变')
     parser.add_argument('--no-ten-day',action='store_true',help='回测时停用十日评分，用于对照')
     parser.add_argument('--name',default='CSV')
@@ -2134,6 +2577,7 @@ def main():
         print(demo_tp1())
         return
     if not args.backtest:
+        if args.legacy_exit:parser.error('--legacy-exit 仅用于回测')
         if args.no_price_score:parser.error('--no-price-score 仅用于回测')
         if args.no_ten_day:parser.error('--no-ten-day 仅用于回测')
         run(args.output or Path('reports'))
@@ -2143,7 +2587,7 @@ def main():
     folder=args.output or Path('backtests')
     frame=read_candles(args.backtest,'15m')
     stats,ledger=backtest(frame,args.name,args.source,args.cost_bps,args.start,
-                          local_book(args.events) if args.events else None,ten_enabled=not args.no_ten_day,price_scoring=not args.no_price_score)
+                          local_book(args.events) if args.events else None,ten_enabled=not args.no_ten_day,price_scoring=not args.no_price_score,managed=not args.legacy_exit)
     write_atomic(folder/'signals.json',as_json(ledger))
     write_atomic(folder/'summary.json',as_json(stats))
     print(as_json({k:v for k,v in stats.items() if k!='by_group'}))
