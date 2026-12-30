@@ -1,4 +1,4 @@
-"""胜利循环 V6.4.1. Public proxies only. No orders or account positions.
+"""胜利循环 V6.5.0. Public proxies only. No orders or account positions.
 
 python scanner.py             -> reports/latest.json and reports/latest.md
 python scanner.py --help      -> historical replay options
@@ -46,10 +46,11 @@ INDEX_ETFS={'Germany 40 - Cash':['EXS1.DE'], 'US NDAQ 100 - Cash':['QQQ'], 'Hong
 def volume_allowed(name,d):
     return name != 'NZD/USD' and (name not in INDEX_FUTURES or (d.attrs.get('futures',False) or d.attrs.get('etf',False)))
 
-VERSION = "V6.4.1"
+VERSION = "V6.5.0"
 TF = {'15m': 900, '1h': 3600, '1d': 86400}
 SECONDS = {'15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
-MIN_SCORE = 10  # Inclusive final score for new plans and watch candidates.
+PUSH_MIN_SCORE = 9  # Inclusive final score for the scheduled report.
+MIN_SCORE = 10  # Main simulated plans, separate from observation-only alerts.
 CONFLICT_FLOOR = 8  # Keep the original veto even when the other side is not shown.
 TRACK_BARS = 8
 US_STOCKS = {'NVDA','MU','MSTR','TSLA','SNDK','US NDAQ 100 - Cash'}
@@ -823,7 +824,8 @@ def resolve_conflicts(watches, details=()):
         sides={}
         for w in group:
             w.update(conflict=True,setup_ready=False)
-            sides.setdefault(w['direction'],[]).append({'mode':w['mode'],'score':w['score']})
+            sides.setdefault(w['direction'],[]).append({k:w.get(k) for k in (
+                'mode','score','reference_entry','reference_stop','reference_tp1','reference_tp2')})
         out.append(dict(name=name,proxy_source=source,timeframe=tf,sides=sides,
                         preferred=None,reason='同周期多空冲突，暂不确认'))
     return out
@@ -1265,7 +1267,97 @@ def price_text(w):
 
 
 def highest_stage(w):
-    return max(w['score'],w.get('base_score',0),w.get('score_before_price',0))
+    return max(w['score'],w.get('base_score',0),w.get('score_before_price',0),
+               w.get('score_before_ma200',0))
+
+
+def ma200_snapshot(bars,q,now):
+    """Exactly one 15m SMA200 per feed. Compare a fresh price, not an hourly close."""
+    d=bars.get('15m')
+    if d is None or len(d)<200 or not fresh_bar(d,'15m',now):
+        return None
+    if not quote_ok(q,now,d.index[-1]+pd.Timedelta(minutes=15)):
+        return None
+    close=d.close.to_numpy(dtype=float)[-200:]
+    if not np.isfinite(close).all() or not (close>0).all():
+        return None
+    avg=math.fsum(close)/200
+    if not math.isfinite(avg) or avg<=0:
+        return None
+    px=float(q['price'])
+    pct=round((px/avg-1.)*100,10)
+    return dict(timeframe='15m',ma200=avg,price=px,quote_utc=q['utc'],pct=pct,
+                buy_delta=1 if pct< -2. else -1 if pct>2. else 0)
+
+
+def adjust_ma200(w,snapshot):
+    """Apply the same 15m factor once to either signal timeframe, before filtering."""
+    if not w.get('score_parts') or w.get('reference_entry') is None:
+        return
+    prior=w.get('score_before_ma200',w['score'])
+    maximum=w.get('max_before_ma200',w.get('score_max',10))
+    delta=(snapshot['buy_delta'] if snapshot else 0)*(1 if w['direction']=='Buy' else -1)
+    score=prior+delta
+    w['score_parts']['ma200_15m']=delta
+    w.update(score_before_ma200=prior,max_before_ma200=maximum,score=score,score_max=maximum+1,
+             ma200_delta=delta,ma200_15m=snapshot,
+             setup_ready=bool(score>=MIN_SCORE and not w.get('entry_issue') and not w.get('ten_veto')
+                              and not w.get('conflict')))
+
+
+def ma10_direction(state,name,src,bars,q,now):
+    """An intraday cross lasts to the next crossing or the next source day.
+
+    Today's SMA10 includes the live price and nine completed daily closes.
+    Price is above that average exactly when it exceeds the previous nine's mean.
+    Replay any missed completed intraday closes, then the latest valid quote.
+    """
+    days=state.setdefault('ma10_days',{})
+    rec=days.get(name)
+    if rec and now.timestamp()>=rec['until']:
+        days.pop(name)
+        rec=None
+    d=bars.get('1d')
+    if d is None or len(d)<10 or not fresh_bar(d,'1d',now):
+        return rec.get('direction') if rec else None
+    start=int(d.index[-1].timestamp())+SECONDS['1d']
+    if not rec or rec['start']!=start or rec['source']!=src:
+        closes=d.close.iloc[-10:].to_numpy(dtype=float)
+        if not np.isfinite(closes).all() or not (closes>0).all():
+            return rec.get('direction') if rec else None
+        last=float(closes[-1])
+        yesterday=math.fsum(closes)/10
+        rec=dict(start=start,until=start+SECONDS['1d'],source=src,prev_close=last,
+                 prev_ma10=yesterday,base9=math.fsum(closes[-9:])/9,
+                 side=1 if last>yesterday else -1 if last<yesterday else 0,
+                 direction=None,checked=start-1)
+        days[name]=rec
+
+    def sample(stamp,px):
+        if stamp<rec['checked'] or stamp<start or not math.isfinite(px) or px<=0:
+            return
+        rec['checked']=stamp
+        rec['ma10']=(rec['base9']*9+px)/10
+        if math.isclose(px,rec['base9'],rel_tol=1e-12):
+            return  # Touching the line alone never flips the restriction.
+        side=1 if px>rec['base9'] else -1
+        if rec['side']!=side:
+            rec.update(direction='Buy' if side==1 else 'Sell',crossed=stamp)
+        rec['side']=side
+
+    short=bars.get('15m')
+    if short is not None and not short.empty:
+        # Only the current daily session. Never include an unfinished candle.
+        ns=short.index.as_unit('ns').asi8
+        left=ns.searchsorted(int((max(rec['checked'],start)-900)*1e9),side='right')
+        right=ns.searchsorted(now.value-900_000_000_000,side='right')
+        if left<right:
+            values=short.close.to_numpy()
+            for k in range(left,right):
+                sample(int(ns[k]//1_000_000_000)+900,float(values[k]))
+    if quote_ok(q,now):
+        sample(utc(q['utc']).timestamp(),float(q['price']))
+    return rec['direction']
 
 
 def new_state(previous=None):
@@ -1379,7 +1471,8 @@ def try_add(p,quote,now,close,context,ten):
     sign=1 if side=='Buy' else -1
     if i>=2 or p['cut'] or p['tp1_hit'] or p['volume_lock'] or p.get('weak'):
         return
-    if not p.get('volume_checked') or p.get('score',0)<MIN_SCORE:
+    floor=PUSH_MIN_SCORE if p.get('paper_only') else MIN_SCORE
+    if not p.get('volume_checked') or p.get('score',0)<floor:
         return
     if context.get('direction')!=side or any(context.get('frames',{}).get(t)!=side for t in ('15m','1h','4h')):
         return
@@ -1502,7 +1595,8 @@ def begin(w,now,managed=True):
           'reference_stop','reference_tp1','reference_tp2','reference_candle_close_utc',
           'trigger_price','trigger_utc','score_parts','rr_tp1','rr_tp2')
     trade={k:w.get(k) for k in keys}
-    for field in ('base_score','ten_delta','ten_veto','ten_day','score_max','score_before_price','boll_delta','burst_delta','price_features'):
+    for field in ('base_score','ten_delta','ten_veto','ten_day','score_max','score_before_price','boll_delta','burst_delta','price_features',
+                  'ma200_15m','ma200_delta','score_before_ma200','ma10_direction'):
         if field in w:
             trade[field]=copy.deepcopy(w[field])
     hours=SECONDS[w['timeframe']]*TRACK_BARS
@@ -1731,16 +1825,16 @@ def collect_tp1(p,out,now):
     event_id=track_key(p)+'|'+p['start']+'|TP1'
     basis=p.get('avg_entry',p['reference_entry'])
     title=f"🔔 TP1 已触及 ｜ {name} {p['timeframe']} {side_cn(p['direction'])} ｜ {MODES[p['mode']]}"
-    detail=f"参考 TP1 {fmt(p['reference_tp1'])} ｜ 检出于 {nz(now)} 新西兰"
+    detail=f"检出于 {nz(now)} 新西兰\n"+level_line(p)
     actionable=not p.get('ended_utc') and p['status']!='行情待核实'
     if actionable:
         move='上移' if p['direction']=='Buy' else '下移'
         body=(f"请先核对成交。按计划止盈50%后，将余下50%的止损{move}到实际成本附近。\n"
-              f"原SL {fmt(p['initial_stop'])} → 参考成本 {fmt(p['reference_entry'])} ｜ TP2 {fmt(p['reference_tp2'])}\n"
+              f"原SL {fmt(p['initial_stop'])} → 参考成本 {fmt(p['reference_entry'])}\n"
               "以实际成交均价和费用为准，需手动调整。")
         if is_scaled(p):
             body=(f"核对成交，按计划止盈现有仓位的50%，余仓止损手动{move}到实际加权成本附近。\n"
-                  f"模拟均价 {fmt(basis)} ｜ TP2 {fmt(p['reference_tp2'])} ｜ 以实际成交和费用为准。")
+                  f"模拟均价 {fmt(basis)} ｜ 以实际成交和费用为准。")
     else:
         body=f"当前状态为{p['status']}，请核对实际成交和剩余仓位。"
     out['tp1_alerts'].append(dict(id=event_id,name=name,timeframe=p['timeframe'],
@@ -1771,11 +1865,63 @@ def statistics(groups):
 
 
 def empty_output(now,state):
-    return dict(version=VERSION,min_score=MIN_SCORE,scan_utc=iso(now),timezone='UTC',type='public_proxy_research_only',
+    return dict(version=VERSION,min_score=MIN_SCORE,push_min_score=PUSH_MIN_SCORE,
+                scan_utc=iso(now),timezone='UTC',type='public_proxy_research_only',
                 cmc_quotes_verified=False,high_quality_signals=[],assets=[],risk_context={},
                 watch_candidates=[],research_setups=[],position_alerts=[],double_alerts=[],conflicts=[],
                 active_boll={},ended_boll=[],boll_alerts=[],changes=[],contexts={},
-                notification_state=state,issues=[])
+                notification_state=state,issues=[],paper_changes=[],ma200_15m={},ma10_locks={})
+
+
+def record_closed(state,p):
+    """Compare net outcomes of new plans only, independently of TP1 statistics."""
+    group=p.get('score_group')
+    if not group or not p.get('ended_utc') or p.get('net_counted'):
+        return
+    row=state.setdefault('score_groups',{}).setdefault(group,dict(
+        closed=0,unknown=0,wins=0,net_r=0.,win_pct=None))
+    p['net_counted']=True
+    result=p.get('net_r')
+    if result is None or not math.isfinite(result):
+        row['unknown']+=1
+        return
+    row['closed']+=1
+    row['wins']+=int(result>0)
+    row['net_r']+=result
+    row['win_pct']=round(100*row['wins']/row['closed'],2)
+
+
+def observe(w,now,state,out,managed):
+    """A 9-point setup is reportable, but cannot reserve a main plan or emit orders."""
+    if w.get('conflict'):
+        return  # The grouped conflict line is the only notice for either side.
+    key=track_key(w)
+    sig=signature(w)
+    if key in state['tracked'] or state['seen'].get(key)==sig:
+        return
+    paper=state.setdefault('paper_tracked',{})
+    seen=state.setdefault('paper_seen',{})
+    if key not in paper and seen.get(key)==sig:
+        return
+    reason=w.get('entry_issue','')
+    if not reason and any(p['name']==w['name'] for p in [*state['tracked'].values(),*out['changes']]):
+        reason='已有主计划或本轮刚退出'
+    if not reason and key in paper and paper[key]['signature']==sig:
+        reason='独立模拟中'
+    if not reason and any(p['name']==w['name'] for p in [*paper.values(),*out['paper_changes']]):
+        reason='同品种已有独立模拟或本轮刚结束'
+    if not reason and not w.get('ten_veto') and w.get('reference_entry') is not None:
+        p=begin(w,now,managed=managed)
+        p.update(paper_only=True,score_group='score_9')
+        paper[key]=p
+        seen[key]=sig
+        reason='独立模拟中'
+    watching=state.setdefault('paper_watching',{})
+    token=sig+'|'+reason
+    status='持续观察' if watching.get(key)==token else '新增观察'
+    watching[key]=token
+    out['watch_candidates'].append(dict(w,setup_ready=False,paper_only=True,
+                                         status=status,entry_issue=reason or '待确认'))
 
 
 def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None,ten=None):
@@ -1783,15 +1929,23 @@ def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None
     out.setdefault('tp1_alerts',[])
     out.setdefault('blocks',[])
     old={k:v for k,v in state['tracked'].items() if k.startswith(prefix+'|')}
+    paper_old={k:v for k,v in state.get('paper_tracked',{}).items() if k.startswith(prefix+'|')}
     if seeds is None:
         seeds=evaluate(name,bars,now=now,only=only)[0]
-    q=quote_fn() if seeds or old else None
+    need_quote=bool(seeds or old or paper_old or '1d' in bars or '15m' in bars)
+    q=quote_fn() if need_quote else None
     if live:
         now=utc()
     if q and q.get('source',src)!=src:
         q=None
-    if (seeds or old) and not quote_ok(q,now):
+    if need_quote and not quote_ok(q,now):
         out['issues'].append(name+' 报价未核实')
+    ma200=ma200_snapshot(bars,q,now)
+    if '15m' in bars:
+        out['ma200_15m'][name]=dict(source=src,**ma200) if ma200 else None
+    lock=ma10_direction(state,name,src,bars,q,now)
+    if lock:
+        out['ma10_locks'][name]=lock
     ctx=trend_context(bars,now,state['contexts'].get(prefix))
     state['contexts'][prefix]=ctx
     out['contexts'][prefix]=ctx
@@ -1806,7 +1960,7 @@ def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None
     if block and block not in out['blocks']:
         out['blocks'].append(block)
     if ten is None:
-        ten=ten_at(name,bars.get('15m'),now) if (seeds or old) and not block else TEN_UNKNOWN
+        ten=ten_at(name,bars.get('15m'),now) if (seeds or old or paper_old) and not block else TEN_UNKNOWN
     ctx['ten_day']=ten
     current=[]
     features={}
@@ -1821,6 +1975,12 @@ def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None
             if tf not in features:
                 features[tf]=price_features(name,tf,bars.get(tf),now)
             price_adjust(w,features[tf])
+        adjust_ma200(w,ma200)
+        w['ma10_direction']=lock
+        if lock and w['direction']!=lock:
+            w.update(setup_ready=False,entry_issue='日线MA10方向限制')
+            out.setdefault('ma10_filtered',[]).append(w)
+            continue
         if highest_stage(w)<CONFLICT_FLOOR:
             continue
         if w['mode']=='BOLL Reversal':
@@ -1834,11 +1994,17 @@ def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None
                 continue
         current.append(w)
     out['conflicts'].extend(resolve_conflicts(current))
-    for key,p in old.items():
+    for key,p in [*old.items(),*paper_old.items()]:
         offset=len(p.get('fills',[]))
         advance(p,bars,q,now,ctx)
         mixed=any(w.get('conflict') or w['direction']!=p['direction'] for w in current)
-        review_position(p,bars,q,now,ctx,ten,bool(block or mixed))
+        review_position(p,bars,q,now,ctx,ten,bool(block or mixed or (lock and p['direction']!=lock)))
+        record_closed(state,p)
+        if p.get('paper_only'):
+            if p.get('ended_utc'):
+                out['paper_changes'].append(p)
+                del state['paper_tracked'][key]
+            continue  # No manual TP1, size or stop messages for the comparison group.
         scale_alerts(p,out,offset)
         collect_tp1(p,out,now)
         count_result(state,p)
@@ -1853,6 +2019,8 @@ def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None
     for w in current:
         if w['score']<MIN_SCORE:
             out.setdefault('score_filtered',[]).append(w)
+            if w['score']>=PUSH_MIN_SCORE:
+                observe(w,now,state,out,managed)
             continue
         key=track_key(w)
         sig=signature(w)
@@ -1872,6 +2040,7 @@ def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None
             w.update(setup_ready=False,entry_issue='已有计划或本轮刚退出，不重复开仓')
         if w['setup_ready']:
             p=begin(w,now,managed=managed)
+            p['score_group']='score_10_plus'
             state['tracked'][key]=p
             state['seen'][key]=sig
             state['watching'].pop(key,None)
@@ -1885,9 +2054,13 @@ def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None
 
 def finalize(out):
     state=out['notification_state']
+    stamp=utc(out['scan_utc']).timestamp()
+    out['ma10_locks']={name:rec['direction'] for name,rec in state.get('ma10_days',{}).items()
+                       if rec.get('direction') and rec['start']<=stamp<rec['until']}
     state['active_boll']=out['active_boll']
     state['issue_keys']=sorted(set(out['issues']))
     out['statistics']=statistics(state['totals'])
+    out['statistics']['score_groups']=copy.deepcopy(state.get('score_groups',{}))
     out['tracked']=list(state['tracked'].values())
     out['watch_candidates'].sort(key=lambda w:-w['score'])
     out['research_setups'].sort(key=lambda w:-w['score'])
@@ -2003,7 +2176,7 @@ def scan(previous=None):
     for old_key in list(state.get('totals',{})):
         if old_key.split('|')[0] not in keep:
             state.setdefault('retired_totals',{})[old_key]=state['totals'].pop(old_key)
-    for section in ('contexts','watching','seen','active_boll'):
+    for section in ('contexts','watching','seen','active_boll','paper_tracked','paper_seen','paper_watching'):
         state[section]={k:v for k,v in state.get(section,{}).items() if k.split('|')[0] in keep}
     for name,symbol,default in ASSETS:
         try:
@@ -2016,7 +2189,7 @@ def scan(previous=None):
         for t,d in bars.items():
             src=item['timeframe_sources'].get(t,default)
             groups.setdefault(src,{})[t]=d
-        for old in state['tracked'].values():
+        for old in [*state['tracked'].values(),*state['paper_tracked'].values()]:
             if old['name']==name:
                 groups.setdefault(old['proxy_source'],{})
         item['session_status']={t:session_status(name,default,bars.get(t),t) for t in SECONDS}
@@ -2024,7 +2197,8 @@ def scan(previous=None):
         if unavailable:
             out['issues'].append(name+' '+','.join(unavailable))
         offset=len(out['watch_candidates'])
-        for src,subset in groups.items():
+        # Resolve the daily source first so other feeds obey the same symbol's restriction.
+        for src,subset in sorted(groups.items(),key=lambda kv:'1d' not in kv[1]):
             def get_quote():
                 return latest_quote(name,symbol,src) if subset else None
             process(name,src,subset,utc(),state,out,get_quote,live=True,
@@ -2043,6 +2217,15 @@ def format_price(v,name):
     if v is None or not np.isfinite(v):
         return '—'
     return format(v,'.5f' if name=='NZD/USD' else '.2f')
+
+
+def level_line(plan,label='参考入场'):
+    """Use the active stop for an existing plan, and the scored stop for a watch."""
+    values=[plan.get('reference_entry'),plan.get('active_stop',plan.get('reference_stop')),
+            plan.get('reference_tp1'),plan.get('reference_tp2')]
+    prices=[format_price(v,plan['name']) if v is not None and v>0 and math.isfinite(v)
+            else '待核实' for v in values]
+    return '  '.join(k+' '+price for k,price in zip((label,'SL','TP1','TP2'),prices))
 
 
 def side_cn(direction):
@@ -2204,7 +2387,7 @@ def bias_lines(data,shown):
     """Summarize instruments not already covered in the detailed report."""
     groups={'偏多':[], '偏空':[], '震荡':[], '待确认':[], '待核实':[]}
     icons={'偏多':'🟢','偏空':'🔴','震荡':'⚪','待确认':'🟡','待核实':'⚠️'}
-    seen=set(shown)
+    seen=set(shown)|set(data.get('ma10_locks',{}))
     for item in data.get('assets',[]):
         name=item.get('name')
         if name not in ASSET_LABELS or name in seen:
@@ -2214,6 +2397,25 @@ def bias_lines(data,shown):
         groups[kind].append(ASSET_LABELS[name]+('（'+note+'）' if note else ''))
     rows=[icons[k]+' '+k+' ｜ '+'、'.join(names) for k,names in groups.items() if names]
     return ['','🧭 方向参考 · 仅观察',*rows] if rows else []
+
+
+def moving_average_lines(data,only=None):
+    rows=[]
+    limits=data.get('ma10_locks',{})
+    snapshots=data.get('ma200_15m',{})
+    for name in dict.fromkeys([*limits,*snapshots]):
+        if only is not None and name!=only:
+            continue
+        label=ASSET_LABELS.get(name,name)
+        if name in limits:
+            phrase=('日内涨破十日均线，坚决做多' if limits[name]=='Buy'
+                    else '日内跌破十日均线，坚决做空')
+            rows.append(f'🔒 {label} ｜ {phrase}')
+        snap=snapshots.get(name)
+        if snap and snap['buy_delta']:
+            side='低于' if snap['pct']<0 else '高于'
+            rows.append(f"⚠️ {label} ｜ 当前价格{side}15分钟 MA200 超过2%（{snap['pct']:+.3f}%）")
+    return rows
 
 
 def report(data,previous=None):
@@ -2252,21 +2454,28 @@ def report(data,previous=None):
         alerts.append('十日评分已关闭')
     for message in alerts:
         lines.append('⚠️ '+message)
+    reminders=moving_average_lines(data)
+    if reminders:
+        lines.extend(['',*reminders])
 
-    lines.extend(['',f'📈 交易信号 ≥{MIN_SCORE}分'])
+    lines.extend(['',f'📈 推送 ≥{PUSH_MIN_SCORE}分 · 主计划 ≥{MIN_SCORE}分'])
     buckets={}
     def emit(w,*rows):
         buckets.setdefault((w['name'],w['proxy_source']),[]).extend(rows)
-    def short(w):
+    def short(w,watch=False):
         tf=TF_LABELS.get(w['timeframe'],w['timeframe'])
         detail=f"{tf} {side_cn(w['direction'])}"
-        if w['score']<MIN_SCORE:
+        if not watch and w['score']<MIN_SCORE:
             return '旧计划跟踪 · '+detail+' '+MODES[w['mode']]
         label=f"{detail} {w['score']:g}/{w.get('score_max',10)}分 {MODES[w['mode']]}"
         if w.get('ten_delta')==2:
             label+=' · 十日回踩'
         if w.get('burst_delta'):
             label+=' · 放量反向+1'
+        if w.get('ma200_delta'):
+            label+=f" · {'初始' if w.get('start') else ''}MA200{w['ma200_delta']:+d}"
+        if not watch and data.get('ma10_locks',{}).get(w['name']) not in (None,w['direction']):
+            label+=' · 仅管理原仓，禁止加仓'
         return label
     for w in data.get('changes',[]):
         after='（此前已到TP1）' if w.get('tp1_hit') and w['status'] not in ('TP1','TP2') else ''
@@ -2278,30 +2487,53 @@ def report(data,previous=None):
                 reason='到期清仓'
             if w.get('exit_price') is not None:
                 reason+=' @ '+format_price(w['exit_price'],w['name'])
-        emit(w,'结束 · '+short(w)+' · '+reason+after)
+        emit(w,'结束 · '+short(w)+' · '+reason+after,level_line(w,'原入场'))
     for w in data.get('tracked',[]):
         mark=w['status']
         if mark=='TP1首次触及':
             mark='余仓跟踪'
         if w.get('tp1_hit') and 'TP1' not in mark and mark!='余仓跟踪':
             mark+=' · TP1后余仓'
-        prices='  '.join(label+' '+format_price(w[k],w['name']) for label,k in
-                         [('参考入场','reference_entry'),('SL','active_stop'),
-                          ('TP1','reference_tp1'),('TP2','reference_tp2')])
         extra=position_lines(w,data.get('position_alerts',[]))
-        emit(w,mark+' · '+short(w),prices,*extra)
+        emit(w,mark+' · '+short(w),level_line(w),*extra)
+    # A continuing observation uses the saved fill and adjusted stop, not a
+    # fresh hypothetical entry every time a new quote arrives.
+    paper=data.get('notification_state',{}).get('paper_tracked',{})
+    covered={track_key(p) for p in data.get('tracked',[])+data.get('changes',[])}
     for w in data.get('watch_candidates',[]):
-        if w['setup_ready'] or w.get('conflict') or w['score']<MIN_SCORE:
+        if all_paused or w['setup_ready'] or w.get('conflict') or w['score']<PUSH_MIN_SCORE:
             continue
-        emit(w,'👀 '+w['status']+' · '+short(w)+' · '+w.get('entry_issue','待确认'))
+        key=track_key(w)
+        p=paper.get(key) if w.get('paper_only') else None
+        matched=p and p.get('signature')==signature(w)
+        reason=w.get('entry_issue') or '待确认'
+        if matched:
+            covered.add(key)
+            if p.get('tp1_hit'):
+                reason+=' · TP1已触及'
+        emit(w,'👀 '+w['status']+' · '+short(w,watch=True)+' · '+reason,
+             level_line(p if matched else w))
+    for p in [*paper.values(),*data.get('paper_changes',[])]:
+        if track_key(p) in covered:
+            continue
+        ended=bool(p.get('ended_utc'))
+        mark='独立模拟结束' if ended else '独立模拟跟踪'
+        status=p['status']
+        if not ended and p.get('tp1_hit') and 'TP1' not in status:
+            status+=' · TP1已触及'
+        if not ended and data.get('ma10_locks',{}).get(p['name']) not in (None,p['direction']):
+            status+=' · 仅管理原模拟，禁止加仓'
+        emit(p,'👀 '+mark+' · '+short(p,watch=True)+' · '+status,
+             level_line(p,'原入场' if ended else '参考入场'))
     for c in data.get('conflicts',[]):
         parts=[]
         for direction,values in c['sides'].items():
-            shown=[MODES[x['mode']]+f"{x['score']:g}分" for x in values if x['score']>=MIN_SCORE]
-            if shown:
-                parts.append(side_cn(direction)+' '+','.join(shown))
-        if parts:
-            emit(c,'⚖️ '+c['timeframe']+' 多空冲突，仅观察 ｜ '+' / '.join(parts))
+            for x in values:
+                if x['score']>=PUSH_MIN_SCORE:
+                    parts.append(side_cn(direction)+' '+MODES[x['mode']]+f"{x['score']:g}分")
+                    parts.append(level_line(dict(x,name=c['name'])))
+        if parts and not all_paused:
+            emit(c,'⚖️ '+c['timeframe']+' 多空冲突，仅观察',*parts)
     for (name,source),rows in buckets.items():
         label=ASSET_LABELS.get(name,name)
         # Keep the exact feed next to any quoted prices, not in every empty report.
@@ -2310,7 +2542,7 @@ def report(data,previous=None):
     if any(is_scaled(w) for w in data.get('tracked',[])+data.get('changes',[])):
         lines.append('仅模拟提醒，实际仓位与止损需手动核对。')
     if not buckets:
-        lines.append('本轮暂停新增信号。' if all_paused else '暂无符合条件的交易机会。')
+        lines.append(('本轮暂停新增信号。' if all_paused else '暂无符合条件的交易机会。')+'暂无可用止盈止损点位。')
     lines.extend(bias_lines(data,{name for name,_ in buckets}))
     if problems:
         lines.extend(['','⚠️ 数据异常 ｜ '+'、'.join(problems)])
@@ -2398,7 +2630,9 @@ def run(folder=Path('reports')):
     alerts=data.get('tp1_alerts',[])
     # Persist the report before the optional direct send. The standard report
     # remains the primary delivery route. Don't automatically replay stale advice.
-    alert_text='\n\n'.join(x['text'] for x in alerts)
+    def tp1_message(event):
+        return '\n'.join([event['text'],*moving_average_lines(data,event['name'])])
+    alert_text='\n\n'.join(tp1_message(x) for x in alerts)
     message=report(data,previous)
     payload=as_json(data)
     write_atomic(folder/'news_alerts.md','\n\n'.join(e['text'] for e in data.get('news_alerts',[])))
@@ -2407,7 +2641,7 @@ def run(folder=Path('reports')):
     write_atomic(path,payload)
     if extra and alerts:
         for event in alerts:
-            result=post_notice(event['text'])
+            result=post_notice(tp1_message(event))
             event['telegram']=result
             if result!='sent':
                 data['issues'].append('TP1独立推送未确认，请查本轮报告')
@@ -2494,7 +2728,7 @@ def backtest(frame,name,source='CSV',cost_bps=5.,start=None,calendar=None,ten_en
         k=positions['1h'][i]
         recalc=(k!=prev.get('1h') or positions['4h'][i]!=prev.get('4h')
                 or positions['1d'][i]!=prev.get('1d'))
-        if not recalc and not seeds and not state['tracked'] and not fixed:
+        if not recalc and not seeds and not state['tracked'] and not state.get('paper_tracked') and not fixed:
             continue
         for t,data in frames.items():
             n=int(positions[t][i])
@@ -2510,6 +2744,8 @@ def backtest(frame,name,source='CSV',cost_bps=5.,start=None,calendar=None,ten_en
         ten=features.get(int(now.timestamp()),TEN_UNKNOWN) if ten_enabled else TEN_OFF
         process(name,source,cache,now,state,out,lambda:q,seeds=seeds,ten=ten)
         counts[f'below_{MIN_SCORE}']+=len(out.get('score_filtered',[]))
+        counts[f'below_{PUSH_MIN_SCORE}']+=sum(w['score']<PUSH_MIN_SCORE for w in out.get('score_filtered',[]))
+        counts['ma10_blocked']+=len(out.get('ma10_filtered',[]))
         for w in out['watch_candidates']:
             if w.get('ten_veto'):
                 counts['veto_observations']+=1
@@ -2517,6 +2753,7 @@ def backtest(frame,name,source='CSV',cost_bps=5.,start=None,calendar=None,ten_en
             counts['delta_'+str(w.get('ten_delta',0))]+=1
             counts['boll_'+str(w.get('boll_delta',0))]+=1
             counts['burst_'+str(w.get('burst_delta',0))]+=1
+            counts['ma200_'+str(w.get('ma200_delta',0))]+=1
         if out.get('blocks'):
             blocked+=1
         ctx=out['contexts'][name+'|'+source]
@@ -2535,9 +2772,13 @@ def backtest(frame,name,source='CSV',cost_bps=5.,start=None,calendar=None,ten_en
     end=frame.index[-1]+pd.Timedelta(minutes=15)
     for p in state['tracked'].values():
         advance(p,frames,None,end,{})
+        record_closed(state,p)
         if 'ended_utc' not in p:
             p['status']='样本末未决'
         ledger.append(p)
+    for p in state.get('paper_tracked',{}).values():
+        advance(p,frames,None,end,{})
+        record_closed(state,p)
     for p,alt in fixed.values():
         advance(alt,frames,None,end,{})
         p.update(fixed2_r=alt.get('net_r'),fixed2_status=alt['status'] if alt.get('ended_utc') else '样本末未决')
@@ -2545,6 +2786,7 @@ def backtest(frame,name,source='CSV',cost_bps=5.,start=None,calendar=None,ten_en
     def metrics_pair(rows):
         return dict(split=summary_stats(rows,'net_r'),fixed2=summary_stats(rows,'fixed2_r'))
     stats=dict(name=name,source=source,profile=profile(name),bars=len(frame),min_score=MIN_SCORE,
+               push_min_score=PUSH_MIN_SCORE,score_groups=state.get('score_groups',{}),
                position_model=PLAN64 if managed else 'split61',
                position_actions=dict(Counter(f['kind'] for r in ledger for f in r.get('fills',[]))),
                volume_locks=sum(bool(r.get('volume_lock')) for r in ledger),
