@@ -1,4 +1,4 @@
-"""胜利循环 · 四品种持仓 V4.0 | Python 3.10+
+"""胜利循环 · 四品种持仓 V4.1 | Python 3.10+
 默认使用 Hyperliquid 公开榜单滚动样本，不需要付费密钥。
 完整快照需显式选择 --source goldrush 和 GOLDRUSH_API_KEY，每次下载消耗额度。
 --snapshot FILE 只回放同格式的本地 JSON，不发送消息。--no-send 仅关闭推送。
@@ -218,7 +218,7 @@ def current_positions(data,venue):
 
 
 def summary(pairs):
-    """Negative short PnL remains negative. Quantities are both displayed positive."""
+    """Only size determines the side. Sum both sides' signed unrealized PnL."""
     longs=shorts=0
     buy=sell=long_pnl=short_pnl=ZERO
     for qty,pnl in pairs:
@@ -233,7 +233,7 @@ def summary(pairs):
     return dict(holders=longs+shorts,long_count=longs,short_count=shorts,
                 long_qty=buy,short_qty=sell,net_qty=buy-sell,
                 long_pnl_usd=long_pnl,short_pnl_usd=short_pnl,
-                pnl_gap_usd=long_pnl-short_pnl)
+                total_pnl_usd=long_pnl+short_pnl)
 
 
 def whole_market(rows):
@@ -261,8 +261,9 @@ def whole_market(rows):
         value,entry=number(r['notional_size']),number(r['entry_price'])
         if value<=0 or entry<=0:
             raise Invalid('开仓价或市值缺失')
-        # Both values come from this exact block. Funding and fees are separate.
-        pnl=(value-abs(qty)*entry)*(1 if qty>0 else -1)
+        # This snapshot supplies unsigned notional, not a signed PnL field.
+        entry_value=abs(qty)*entry
+        pnl=value-entry_value if qty>0 else entry_value-value
         selected.append((qty,pnl))
     if abs(balance)>Decimal('0.00000001'):
         raise Invalid('过滤前多空总量不平衡，疑似缺页')
@@ -385,7 +386,7 @@ def render(result):
         lines += [f"{label} · {nz(result['timestamp'])} NZ",'浮盈亏按快照市值和开仓均价计算']
     scope='查询时合约账户权益' if mode=='free' else '快照账户价值'
     lines+=[scope+' > 100 美元 · 只计未平仓',
-            '净数量与浮盈亏差均按多头减空头计算']
+            '数量差 = 多头 − 空头 · 总浮盈亏 = 多头 + 空头']
     for coin,title in ASSETS.items():
         m=result['assets'][coin]
         lines.extend(['',title+' '+coin])
@@ -403,7 +404,7 @@ def render(result):
         if m.get('lot_error'):
             lines.append('⚠️ 每手数量配置无效，未折算手数')
         if not m['holders']:
-            lines.append('已核实范围内数量差 0，浮盈亏差 0.00 美元')
+            lines.append('已核实范围内数量差 0，总浮盈亏 0.00 美元')
             continue
         lines.append(f"数量 · 多 {quantity(m['long_qty'])} / 空 {quantity(m['short_qty'])}")
         lines.append(f"多空数量差 {quantity(m['net_qty'],True)} {UNITS[coin]}")
@@ -412,7 +413,7 @@ def render(result):
             shown=quantity(round(gap,8),True) if not gap or abs(gap)>=Decimal('0.00000001') else ('+' if gap>0 else '-')+'不足0.00000001'
             lines.append(f"多空手数差 {shown} 手（每手 {quantity(m['units_per_lot'])} {UNITS[coin]}）")
         lines.append(f"浮盈亏 · 多 {usd(m['long_pnl_usd'])} / 空 {usd(m['short_pnl_usd'])}")
-        lines.append(f"多空浮盈亏差 {usd(m['pnl_gap_usd'])} 美元")
+        lines.append(f"多空总浮盈亏 {usd(m['total_pnl_usd'])} 美元")
     lines+=['','数量按原生单位，仅配置合约规格后折算手数。']
     if mode=='free':
         lines.append('按所在合约市场的账户权益筛选，未合并其他市场和现货。')
