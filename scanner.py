@@ -1,4 +1,4 @@
-"""胜利循环 V6.6.0. Public proxies only. No orders or account positions.
+"""胜利循环 V6.6.1. Public proxies only. No orders or account positions.
 
 python scanner.py             -> reports/latest.json and reports/latest.md
 python scanner.py --help      -> historical replay options
@@ -46,7 +46,7 @@ INDEX_ETFS={'Germany 40 - Cash':['EXS1.DE'], 'US NDAQ 100 - Cash':['QQQ'], 'Hong
 def volume_allowed(name,d):
     return name != 'NZD/USD' and (name not in INDEX_FUTURES or (d.attrs.get('futures',False) or d.attrs.get('etf',False)))
 
-VERSION = "V6.6.0"
+VERSION = "V6.6.1"
 TF = {'15m': 900, '1h': 3600, '1d': 86400}
 SECONDS = {'15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
 PUSH_MIN_SCORE = 9  # Inclusive final score for the scheduled report.
@@ -54,8 +54,9 @@ MIN_SCORE = 10  # Main simulated plans, separate from observation-only alerts.
 CONFLICT_FLOOR = 8  # Keep the original veto even when the other side is not shown.
 TRACK_BARS = 8
 US_STOCKS = {'NVDA','MU','MSTR','TSLA','SNDK','US NDAQ 100 - Cash'}
+DOUBLE_REVERSAL = 'Double Bottom/Top Reversal'
 MODES = {'Trend':'趋势回调','Range Breakout':'区间突破',
-         'Double Bottom/Top Reversal':'双顶双底','BOLL Reversal':'布林反转'}
+         DOUBLE_REVERSAL:'双顶双底','BOLL Reversal':'布林反转'}
 
 
 def utc(value=None):
@@ -702,7 +703,7 @@ def evaluate(name,bars, double_alerts=None,now=None,only=None):
         # Prefer actual known resistance/support before theoretical R targets.
         offset=sign*(entry-anchor)/atr
         chase=max(0.,offset)
-        limit={'Trend':.75,'Range Breakout':.75,'Double Bottom/Top Reversal':1.0}.get(mode,1.)
+        limit={'Trend':.75,'Range Breakout':.75,DOUBLE_REVERSAL:1.0}.get(mode,1.)
         structure_ready=bool(ready)
         # A favorable price is not a chase, but must still pass structure confirmation.
         # Actual historical swing levels, never manufacture fixed-R targets.
@@ -845,7 +846,7 @@ def evaluate(name,bars, double_alerts=None,now=None,only=None):
                     double_alerts.append(detail)
                     if confirmed:
                         before=len(candidates)
-                        add('Double Bottom/Top Reversal',t,sign,points,sign*(min(x[i],x[j])-.3*atr),f"第一顶底放量{first.max():.2f}倍；颈线 {neck:.2f}；突破放量={break_spike}",crossed,neck,stamp(i+1+int(np.argmax(z.high.iloc[i+1:j].to_numpy()) if sign==1 else np.argmin(z.low.iloc[i+1:j].to_numpy()))))
+                        add(DOUBLE_REVERSAL,t,sign,points,sign*(min(x[i],x[j])-.3*atr),f"第一顶底放量{first.max():.2f}倍；颈线 {neck:.2f}；突破放量={break_spike}",crossed,neck,stamp(i+1+int(np.argmax(z.high.iloc[i+1:j].to_numpy()) if sign==1 else np.argmin(z.low.iloc[i+1:j].to_numpy()))))
                         if len(candidates)>before:candidates[-1].update(double_pattern=detail)
                     found=True;break
                 if found:break
@@ -983,7 +984,7 @@ def rate(w,q,bars,ctx,now,cost_bps):
         return
     anchor=w.get('trigger_price',w.get('boll_chase_anchor'))
     offset=sign*(entry-anchor)/atr
-    reversal=mode in ('BOLL Reversal','Double Bottom/Top Reversal')
+    reversal=mode in ('BOLL Reversal',DOUBLE_REVERSAL)
     align=all(trend[t]==direction for t in ('1d','4h','1h'))
     if reversal:
         # Ranges may be flat, but no higher timeframe may be actively opposed.
@@ -1288,7 +1289,10 @@ def price_adjust(w,features):
     if not w.get('score_parts') or w.get('reference_entry') is None or 'base_score' not in w:
         return
     price=float(w['reference_entry'])
-    mid=features.get('mid')
+    # Both sides of a double reversal ignore the midline, but retain
+    # the independent burst bonus. Do not mutate shared market data.
+    double=w.get('mode')==DOUBLE_REVERSAL
+    mid=None if double else features.get('mid')
     sign=1 if w['direction']=='Buy' else -1
     boll=0
     if mid is not None and math.isfinite(price) and not math.isclose(price,mid,rel_tol=1e-12,abs_tol=0):
@@ -1297,7 +1301,8 @@ def price_adjust(w,features):
     old=w['base_score']+w['ten_delta']
     score=old+boll+shock
     w['score_parts'].update(boll_mid=boll,burst_reversal=shock)
-    w.update(score=score,score_before_price=old,score_max=(12 if w['ten_day']['status']=='disabled' else 14),
+    maximum=(10 if w['ten_day']['status']=='disabled' else 12)+1+int(not double)
+    w.update(score=score,score_before_price=old,score_max=maximum,
              boll_delta=boll,burst_delta=shock,price_features=dict(features),
              setup_ready=bool(score>=MIN_SCORE and not w.get('entry_issue') and not w.get('ten_veto')))
 
@@ -1307,7 +1312,10 @@ def price_text(w):
         return ''
     f=w['price_features']
     mid=f.get('mid')
-    label='中轨待核实' if mid is None else f"中轨{w['boll_delta']:+d}"
+    if w.get('mode')==DOUBLE_REVERSAL:
+        label='中轨不计分'
+    else:
+        label='中轨待核实' if mid is None else f"中轨{w['boll_delta']:+d}"
     if w['burst_delta']:
         label+=(' 放量下破反向+1' if f['burst']=='down' else ' 放量上破反向+1')
     return label
@@ -1341,12 +1349,19 @@ def adjust_ma200(w,snapshot):
     """Apply the same 15m factor once to either signal timeframe, before filtering."""
     if not w.get('score_parts') or w.get('reference_entry') is None:
         return
-    prior=w.get('score_before_ma200',w['score'])
-    maximum=w.get('max_before_ma200',w.get('score_max',10))
-    delta=(snapshot['buy_delta'] if snapshot else 0)*(1 if w['direction']=='Buy' else -1)
+    # The symbol-wide MA200 warning is independent of each setup's score.
+    double=w.get('mode')==DOUBLE_REVERSAL
+    if double:
+        # Keep the freshly recalculated total, including any burst bonus.
+        prior,maximum,delta=w['score'],w.get('score_max',10),0
+        w['double_price_exempt']=True
+    else:
+        prior=w.get('score_before_ma200',w['score'])
+        maximum=w.get('max_before_ma200',w.get('score_max',10))
+        delta=(snapshot['buy_delta'] if snapshot else 0)*(1 if w['direction']=='Buy' else -1)
     score=prior+delta
     w['score_parts']['ma200_15m']=delta
-    w.update(score_before_ma200=prior,max_before_ma200=maximum,score=score,score_max=maximum+1,
+    w.update(score_before_ma200=prior,max_before_ma200=maximum,score=score,score_max=maximum+int(not double),
              ma200_delta=delta,ma200_15m=snapshot,
              setup_ready=bool(score>=MIN_SCORE and not w.get('entry_issue') and not w.get('ten_veto')
                               and not w.get('conflict')))
@@ -1678,7 +1693,7 @@ def begin(w,now,managed=True):
           'trigger_price','trigger_utc','score_parts','rr_tp1','rr_tp2')
     trade={k:w.get(k) for k in keys}
     for field in ('base_score','ten_delta','ten_veto','ten_day','score_max','score_before_price','boll_delta','burst_delta','price_features',
-                  'ma200_15m','ma200_delta','score_before_ma200','ma10_direction'):
+                  'ma200_15m','ma200_delta','score_before_ma200','ma10_direction','double_price_exempt'):
         if field in w:
             trade[field]=copy.deepcopy(w[field])
     hours=SECONDS[w['timeframe']]*TRACK_BARS
@@ -2719,6 +2734,8 @@ def report(data,previous=None):
         if not watch and w['score']<MIN_SCORE:
             return '旧计划跟踪 · '+detail+' '+MODES[w['mode']]
         label=f"{detail} {w['score']:g}/{w.get('score_max',10)}分 {MODES[w['mode']]}"
+        if w.get('double_price_exempt'):
+            label+=' · 中轨和MA200不计分'
         if w.get('ten_delta')==2:
             label+=' · 十日回踩'
         if w.get('burst_delta'):
