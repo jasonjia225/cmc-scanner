@@ -2,7 +2,7 @@
   "version": "V6.7.2",
   "min_score": 10,
   "push_min_score": 9,
-  "scan_utc": "2026-12-31T22:16:06.451737Z",
+  "scan_utc": "2026-12-31T22:31:16.804565Z",
   "timezone": "UTC",
   "type": "public_proxy_research_only",
   "cmc_quotes_verified": false,
@@ -93,7 +93,7 @@
         "Yahoo Finance NQ=F futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1968,
+            "15m": 1971,
             "1h": 2920,
             "1d": 128,
             "4h": 633
@@ -108,7 +108,7 @@
         "Yahoo Finance MNQ=F futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1967,
+            "15m": 1970,
             "1h": 2919,
             "1d": 128,
             "4h": 633
@@ -131,7 +131,6 @@
           "h4": "four consecutive H1",
           "fresh": [
             "1h",
-            "4h",
             "1d"
           ],
           "quote_ok": false
@@ -146,7 +145,6 @@
           },
           "h4": "four consecutive H1",
           "fresh": [
-            "4h",
             "1d"
           ],
           "quote_ok": false
@@ -161,7 +159,7 @@
       "h4_method": "native",
       "pattern_sources": {
         "15m": "Hyperliquid xyz:XYZ100",
-        "30m": "OANDA NAS100_USD cfd proxy",
+        "30m": "Hyperliquid xyz:XYZ100",
         "1h": "OANDA NAS100_USD cfd proxy",
         "4h": "OANDA NAS100_USD cfd proxy",
         "1d": "OANDA NAS100_USD cfd proxy"
@@ -260,7 +258,7 @@
         "Yahoo Finance COMEX gold futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1967,
+            "15m": 1970,
             "1h": 2923,
             "1d": 128,
             "4h": 636
@@ -282,7 +280,7 @@
       "h4_method": "native",
       "pattern_sources": {
         "15m": "Hyperliquid xyz:GOLD",
-        "30m": "OANDA XAU_USD cfd proxy",
+        "30m": "Hyperliquid xyz:GOLD",
         "1h": "OANDA XAU_USD cfd proxy",
         "4h": "OANDA XAU_USD cfd proxy",
         "1d": "OANDA XAU_USD cfd proxy"
@@ -381,7 +379,7 @@
         "Yahoo Finance COMEX silver futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1967,
+            "15m": 1970,
             "1h": 2921,
             "1d": 128,
             "4h": 635
@@ -403,7 +401,7 @@
       "h4_method": "native",
       "pattern_sources": {
         "15m": "Hyperliquid xyz:SILVER",
-        "30m": "OANDA XAG_USD cfd proxy",
+        "30m": "Hyperliquid xyz:SILVER",
         "1h": "OANDA XAG_USD cfd proxy",
         "4h": "OANDA XAG_USD cfd proxy",
         "1d": "OANDA XAG_USD cfd proxy"
@@ -428,24 +426,24 @@
         "1d": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-31T22:15:00Z",
+        "15m": "2026-12-31T22:30:00Z",
         "1h": "2026-12-31T22:00:00Z",
         "4h": "2026-12-31T20:00:00Z",
         "1d": "2026-12-31T00:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-31T22:15:00Z",
+      "last_complete_candle_utc": "2026-12-31T22:30:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 49533.17,
-          "ema20": 49369.374002559496,
-          "ema50": 49746.64950826405,
-          "rsi14": 53.02967491907208,
-          "atr14": 185.7292459208536,
+          "close": 49512.0,
+          "ema20": 49382.95743088717,
+          "ema50": 49737.4475667635,
+          "rsi14": 52.01970198314842,
+          "atr14": 183.62072835507828,
           "support20": 48950.03,
-          "resistance20": 49408.46,
+          "resistance20": 49569.99,
           "bars": 1193,
-          "adx14": 36.52336588714224
+          "adx14": 34.48174690320837
         },
         "1h": {
           "close": 49351.3,
@@ -535,24 +533,24 @@
         "1d": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-31T22:15:00Z",
+        "15m": "2026-12-31T22:30:00Z",
         "1h": "2026-12-31T22:00:00Z",
         "4h": "2026-12-31T20:00:00Z",
         "1d": "2026-12-31T00:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-31T22:15:00Z",
+      "last_complete_candle_utc": "2026-12-31T22:30:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 1602.37,
-          "ema20": 1592.2660288947754,
-          "ema50": 1602.8751319791506,
-          "rsi14": 58.15504037188453,
-          "atr14": 6.719178000919375,
+          "close": 1602.82,
+          "ema20": 1593.271169000035,
+          "ema50": 1602.8729699407525,
+          "rsi14": 58.56490462171298,
+          "atr14": 6.906379572282287,
           "support20": 1575.0,
-          "resistance20": 1597.93,
+          "resistance20": 1604.02,
           "bars": 1193,
-          "adx14": 32.857984299220774
+          "adx14": 32.73679641420119
         },
         "1h": {
           "close": 1594.16,
@@ -1026,7 +1024,7 @@
       "h4_method": "native",
       "pattern_sources": {
         "15m": "Hyperliquid xyz:CL",
-        "30m": "OANDA WTICO_USD cfd proxy",
+        "30m": "Hyperliquid xyz:CL",
         "1h": "OANDA WTICO_USD cfd proxy",
         "4h": "OANDA WTICO_USD cfd proxy",
         "1d": "OANDA WTICO_USD cfd proxy"
@@ -1508,28 +1506,28 @@
       }
     },
     "pair_last_close": {
-      "US NDAQ 100 - Cash|15m": "2026-12-31T22:15:00Z",
-      "US NDAQ 100 - Cash|30m": "2026-12-31T22:00:00Z",
+      "US NDAQ 100 - Cash|15m": "2026-12-31T22:30:00Z",
+      "US NDAQ 100 - Cash|30m": "2026-12-31T22:30:00Z",
       "US NDAQ 100 - Cash|1h": "2026-12-31T22:00:00Z",
       "US NDAQ 100 - Cash|4h": "2026-12-31T20:00:00Z",
       "US NDAQ 100 - Cash|1d": "2026-12-31T05:00:00Z",
-      "Gold - Cash|15m": "2026-12-31T22:15:00Z",
-      "Gold - Cash|30m": "2026-12-31T22:00:00Z",
+      "Gold - Cash|15m": "2026-12-31T22:30:00Z",
+      "Gold - Cash|30m": "2026-12-31T22:30:00Z",
       "Gold - Cash|1h": "2026-12-31T22:00:00Z",
       "Gold - Cash|4h": "2026-12-31T20:00:00Z",
       "Gold - Cash|1d": "2026-12-31T00:00:00Z",
-      "Silver - Cash|15m": "2026-12-31T22:15:00Z",
-      "Silver - Cash|30m": "2026-12-31T22:00:00Z",
+      "Silver - Cash|15m": "2026-12-31T22:30:00Z",
+      "Silver - Cash|30m": "2026-12-31T22:30:00Z",
       "Silver - Cash|1h": "2026-12-31T22:00:00Z",
       "Silver - Cash|4h": "2026-12-31T20:00:00Z",
       "Silver - Cash|1d": "2026-12-31T00:00:00Z",
-      "Bitcoin (USD)|15m": "2026-12-31T22:15:00Z",
-      "Bitcoin (USD)|30m": "2026-12-31T22:00:00Z",
+      "Bitcoin (USD)|15m": "2026-12-31T22:30:00Z",
+      "Bitcoin (USD)|30m": "2026-12-31T22:30:00Z",
       "Bitcoin (USD)|1h": "2026-12-31T22:00:00Z",
       "Bitcoin (USD)|4h": "2026-12-31T20:00:00Z",
       "Bitcoin (USD)|1d": "2026-12-31T00:00:00Z",
-      "Ethereum (USD)|15m": "2026-12-31T22:15:00Z",
-      "Ethereum (USD)|30m": "2026-12-31T22:00:00Z",
+      "Ethereum (USD)|15m": "2026-12-31T22:30:00Z",
+      "Ethereum (USD)|30m": "2026-12-31T22:30:00Z",
       "Ethereum (USD)|1h": "2026-12-31T22:00:00Z",
       "Ethereum (USD)|4h": "2026-12-31T20:00:00Z",
       "Ethereum (USD)|1d": "2026-12-31T00:00:00Z",
@@ -1543,8 +1541,8 @@
       "Hong Kong 50 - Cash|1h": "2026-12-31T04:00:00Z",
       "Hong Kong 50 - Cash|4h": "2026-12-31T04:00:00Z",
       "Hong Kong 50 - Cash|1d": "2026-12-31T00:00:00Z",
-      "Crude Oil West Texas - Cash|15m": "2026-12-31T22:15:00Z",
-      "Crude Oil West Texas - Cash|30m": "2026-12-31T22:00:00Z",
+      "Crude Oil West Texas - Cash|15m": "2026-12-31T22:30:00Z",
+      "Crude Oil West Texas - Cash|30m": "2026-12-31T22:30:00Z",
       "Crude Oil West Texas - Cash|1h": "2026-12-31T22:00:00Z",
       "Crude Oil West Texas - Cash|4h": "2026-12-31T20:00:00Z",
       "Crude Oil West Texas - Cash|1d": "2026-12-31T00:00:00Z"
@@ -1672,19 +1670,19 @@
     "Bitcoin (USD)": {
       "source": "Coinbase BTC-USD spot",
       "timeframe": "15m",
-      "ma200": 49367.13795,
-      "price": 49553.63,
-      "quote_utc": "2026-12-31T22:15:55.147990850+00:00",
-      "pct": 0.3777655699,
+      "ma200": 49375.2918,
+      "price": 49515.58,
+      "quote_utc": "2026-12-31T22:31:07.038243246+00:00",
+      "pct": 0.2841263208,
       "buy_delta": 0
     },
     "Ethereum (USD)": {
       "source": "Coinbase ETH-USD spot",
       "timeframe": "15m",
-      "ma200": 1588.97285,
-      "price": 1603.96,
-      "quote_utc": "2026-12-31T22:15:59.698172958+00:00",
-      "pct": 0.9431973617,
+      "ma200": 1589.33005,
+      "price": 1602.4,
+      "quote_utc": "2026-12-31T22:31:09.435429091+00:00",
+      "pct": 0.8223559354,
       "buy_delta": 0
     },
     "Germany 40 - Cash": null,
@@ -1771,13 +1769,13 @@
     "Bitcoin (USD)": {
       "source": "Coinbase BTC-USD spot",
       "verified": true,
-      "quote_utc": "2026-12-31T22:15:55.147990850+00:00",
+      "quote_utc": "2026-12-31T22:31:07.038243246+00:00",
       "complete": true
     },
     "Ethereum (USD)": {
       "source": "Coinbase ETH-USD spot",
       "verified": true,
-      "quote_utc": "2026-12-31T22:15:59.698172958+00:00",
+      "quote_utc": "2026-12-31T22:31:09.435429091+00:00",
       "complete": true
     },
     "Germany 40 - Cash": {
