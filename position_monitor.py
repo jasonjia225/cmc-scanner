@@ -1,5 +1,7 @@
-"""胜利循环 · 四品种持仓 V4.1 | Python 3.10+
+"""胜利循环 · 四品种持仓 V4.3 | Python 3.10+
 默认使用 Hyperliquid 公开榜单滚动样本，不需要付费密钥。
+免费模式每轮黄金、纳指和原油共查最多 4,500 户，比特币另查最多 2,000 户。
+每次执行只扫描一轮，由持仓工作流每 30 分钟触发。工作流超时为 15 分钟。
 完整快照需显式选择 --source goldrush 和 GOLDRUSH_API_KEY，每次下载消耗额度。
 --snapshot FILE 只回放同格式的本地 JSON，不发送消息。--no-send 仅关闭推送。
 账户价值严格大于 100 美元。仅统计当期未平仓的合约。数量按合约原生单位。
@@ -37,8 +39,14 @@ ZERO = Decimal(0)
 MAX_AGE = 900
 MIN_GAP = 480
 REQUEST_INTERVAL = 0.118
-RUN_BUDGET = 425
-BATCH = {'xyz':1750, 'main':1750}
+# One xyz query returns all three contracts. At 0.118 s per call the
+# 6,500 lookups take ~767 s. Reserve 90 s for setup, final I/O and delivery.
+RUN_BUDGET = 810
+BATCH = {'xyz':4500, 'main':2000}
+# A response must be fresh on receipt. Allow time to collect the rest of
+# this same scan before aggregating it. No old scan's PnL is reused.
+RESPONSE_MAX_AGE = 90
+FREE_REPORT_MAX_AGE = 900
 ADDRESS = re.compile('0x[0-9a-f]{40}')
 FORMAT_ERRORS = (TypeError, AttributeError, KeyError, ValueError, ArithmeticError)
 
@@ -177,7 +185,10 @@ class Reader:
                 if time.monotonic() + delay >= self.deadline:
                     return '超时'
                 time.sleep(delay)
-                self.next_request = time.monotonic() + REQUEST_INTERVAL
+                started = time.monotonic()
+                if started >= self.deadline:
+                    return '超时'
+                self.next_request = started + REQUEST_INTERVAL
             try:
                 with self.local.session.post(INFO, json=payload, timeout=(4, 9)) as resp:
                     if resp.status_code == 429:
@@ -187,7 +198,7 @@ class Reader:
                         continue
                     resp.raise_for_status()
                     ts, pos = current_positions(resp.json(),venue)
-                    if -30 <= time.time() - ts <= 90:
+                    if -30 <= time.time() - ts <= RESPONSE_MAX_AGE:
                         return ts, pos
                     reason = '时间异常'
             except requests.RequestException:
@@ -293,17 +304,32 @@ def full_report(raw,previous,now,mode):
     return dict(mode=mode,snapshot_id=sid,timestamp=t,assets=assets)
 
 
+def priority_keys(accounts,previous,venue):
+    rec=previous.get('next',{}).get(venue,{})
+    held=dict.fromkeys(k for k in rec.get('held',[]) if k in accounts)
+    return list(held)[:int(BATCH[venue]*.80)]
+
+
 def rotate(accounts,previous,venue):
     """Keep rechecking open accounts and rotate the rest. Never reuse old PnL."""
     keys=sorted(accounts)
     limit=BATCH[venue]
     rec=previous.get('next',{}).get(venue,{})
-    held=list(dict.fromkeys(k for k in rec.get('held',[]) if k in accounts))
-    retained=held[:int(limit*.80)]
+    retained=priority_keys(accounts,previous,venue)
     first=bisect_right(keys,rec.get('cursor',''))
     keep=set(retained)
     extra=[k for k in keys[first:]+keys[:first] if k not in keep][:limit-len(keep)]
     return retained+extra,extra[-1] if extra else ''
+
+
+def lookup_order(queues):
+    """Spread each venue's requests over the same window, keeping its priority order."""
+    slots=max((len(keys) for keys,_ in queues.values()),default=0)
+    for slot in range(slots):
+        for venue,(keys,_) in queues.items():
+            i=slot*len(keys)//slots
+            if i<(slot+1)*len(keys)//slots:
+                yield venue,keys[i]
 
 
 def free_report(previous,accounts,board_at,deadline):
@@ -313,11 +339,8 @@ def free_report(previous,accounts,board_at,deadline):
     times=[]
     with ThreadPoolExecutor(max_workers=22) as pool:
         tasks={}
-        for i in range(max(len(q[0]) for q in queues.values())):
-            for v,(keys,_) in queues.items():
-                if i<len(keys):
-                    tag=keys[i]
-                    tasks[pool.submit(reader.fetch,accounts[tag],v)]=(v,tag)
+        for v,tag in lookup_order(queues):
+            tasks[pool.submit(reader.fetch,accounts[tag],v)]=(v,tag)
         for future in as_completed(tasks):
             v,k=tasks[future]
             ret=future.result()
@@ -327,9 +350,16 @@ def free_report(previous,accounts,board_at,deadline):
     assets={}
     next_round={}
     for v,(keys,cursor) in queues.items():
-        valid={k:kept[v][k] for k in keys if k in kept[v] and -30<=now-kept[v][k][0]<=570}
+        valid={k:kept[v][k] for k in keys if k in kept[v] and -30<=now-kept[v][k][0]<=FREE_REPORT_MAX_AGE}
         times.extend(ts for ts,hits in valid.values())
         held=[k for k,(ts,hits) in valid.items() if hits]
+        # If the deadline cut off the tail, resume at the last completed
+        # rotating address. A retained holder is not a rotation cursor.
+        if cursor and cursor not in kept[v]:
+            prior=previous.get('next',{}).get(v,{})
+            retained=set(priority_keys(accounts,previous,v))
+            cursor=next((k for k in reversed(keys) if k in kept[v] and k not in retained),
+                        prior.get('cursor',''))
         next_round[v]={'held':held,'cursor':cursor}
         for coin in VENUES[v]:
             if not valid:
@@ -377,7 +407,7 @@ def add_lot_sizes(result):
 
 def render(result):
     mode=result['mode']
-    lines=['📊 胜利循环｜四品种持仓']
+    lines=['📊 胜利循环｜四品种持仓 V4.3']
     if mode=='free':
         lines += [f"{nz(result['first'])}–{nz(result['timestamp'],'%H:%M')} 新西兰时间",
                   f"免费滚动样本 · 名单 {result['pool_size']:,} 户 · 非全平台"]
