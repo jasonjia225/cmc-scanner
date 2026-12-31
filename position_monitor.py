@@ -1,8 +1,9 @@
-"""胜利循环 · 四品种固定账户 V5.0.3 | Python 3.10+
+"""胜利循环 · 四品种固定账户 V5.0.4 | Python 3.10+
 首次用 Vike 黄金、纳指、原油和 BTC 的候选名单建池。过期行只取地址，
 用 Hyperliquid 复查实际持仓后再排名。逐户核实各市场权益。
 固定名单只使用 Hyperliquid 公开只读接口重新核实。绝不随持仓变化替换地址。
-只报告总手数差（多头减空头）与总浮盈亏（多空按原正负号相加）。每手默认按一个原生数量单位展示。
+分列多头和空头的手数、浮盈亏。总手数差为多头减空头，总浮盈亏按原正负号相加。
+每手默认按一个原生数量单位展示。
 配置 VC_GOLD_UNITS_PER_LOT、VC_XYZ100_UNITS_PER_LOT、VC_CL_UNITS_PER_LOT、
 VC_BTC_UNITS_PER_LOT 后按对应的每手数量折算。这不代表任何经纪商的每手规格。
 --no-send 使用独立预览目录。--force 只影响半小时推送去重。
@@ -30,7 +31,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 
-VERSION = 'V5.0.3'
+VERSION = 'V5.0.4'
 INFO = 'https://api.hyperliquid.xyz/info'
 URL = 'https://hypercore.goldrushdata.com/info'
 EQUITY_FLOOR = Decimal('100')
@@ -577,14 +578,19 @@ def build_pool(path, key, cipher, reader, allow_new):
 
 
 def summary(pairs):
-    """Both szi and unrealizedPnl already carry their own signs. Sum each as received."""
-    net = total_pnl = ZERO
+    """Use signed size for direction only. Both sides keep the exchange's PnL sign."""
+    long_qty = short_qty = long_pnl = short_pnl = ZERO
     for qty, pnl in pairs:
-        qty, pnl = number(qty), number(pnl)
-        if qty:
-            net += qty
-            total_pnl += pnl
-    return dict(net_qty=net, total_pnl_usd=total_pnl)
+        qty = number(qty)
+        if qty > 0:
+            long_qty += qty
+            long_pnl += number(pnl)
+        elif qty < 0:
+            short_qty -= qty
+            short_pnl += number(pnl)
+    return dict(long_qty=long_qty, short_qty=short_qty,
+                long_pnl_usd=long_pnl, short_pnl_usd=short_pnl,
+                net_qty=long_qty-short_qty, total_pnl_usd=long_pnl+short_pnl)
 
 
 def fixed_report(fixed, reader):
@@ -706,8 +712,8 @@ def quantity(x,sign=False):
 
 
 def usd(x):
-    if x!=0 and abs(x)<Decimal('0.005'):
-        return ('+' if x>0 else '-')+'不足0.005'
+    if x!=0 and abs(x)<=Decimal('0.005'):
+        return quantity(x, True)
     return f'{x:+,.2f}' if x else '0.00'
 
 
@@ -721,6 +727,37 @@ def lot_config():
                 raise Invalid('每手合约数量必须大于零。')
             factors[coin] = value
     return factors
+
+
+def side_overview(long_qty, short_qty, long_pnl, short_pnl):
+    if not long_qty and not short_qty:
+        return '多空均无持仓'
+    if not short_qty:
+        return '仅多头持仓'
+    if not long_qty:
+        return '仅空头持仓'
+    if long_qty == short_qty:
+        volume = '多空手数相同'
+    else:
+        volume = '多头手数更多' if long_qty > short_qty else '空头手数更多'
+    if long_pnl > 0 and short_pnl > 0:
+        profit = '双方浮盈'
+    elif long_pnl < 0 and short_pnl < 0:
+        profit = '双方浮亏'
+    elif long_pnl > 0 or short_pnl > 0:
+        profit = '多头浮盈' if long_pnl > 0 else '空头浮盈'
+    elif long_pnl < 0 or short_pnl < 0:
+        profit = '多头浮亏' if long_pnl < 0 else '空头浮亏'
+    else:
+        profit = '双方持平'
+    return f'{volume} · {profit}'
+
+
+def side_line(label, qty, pnl, per_lot):
+    if not qty:
+        return f'{label} 0 手 ｜ ⚪ 无持仓 0.00 美元'
+    status = '🟢 浮盈' if pnl > 0 else '🔴 浮亏' if pnl < 0 else '⚪ 持平'
+    return f'{label} {quantity(qty / per_lot)} 手 ｜ {status} {usd(pnl)} 美元'
 
 
 def render(result, factors=None):
@@ -738,11 +775,19 @@ def render(result, factors=None):
         if 'error' in m:
             lines.append('⚠️ ' + m['error'])
             continue
-        net = m['net_qty']
-        per_lot = factors.get(coin, Decimal(1))
-        lots = net / per_lot
+        per_lot = number(factors.get(coin, 1))
+        fields = ('long_qty', 'short_qty', 'long_pnl_usd', 'short_pnl_usd')
+        if all(field in m for field in fields):
+            lq, sq, lp, sp = (number(m[field]) for field in fields)
+            lines[-1] += ' ｜ ' + side_overview(lq, sq, lp, sp)
+            lines.append(side_line('多头', lq, lp, per_lot))
+            lines.append(side_line('空头', sq, sp, per_lot))
+        else:
+            # Saved totals from earlier releases cannot identify the two sides.
+            lines.append('旧报告未记录多空明细')
+        lots = number(m['net_qty']) / per_lot
         lines.append(f'总手数差 {quantity(lots, True)} 手（{quantity(per_lot)} {UNITS[coin]}/手）')
-        lines.append(f"总浮盈亏 {usd(m['total_pnl_usd'])} 美元")
+        lines.append(f"总浮盈亏 {usd(number(m['total_pnl_usd']))} 美元")
     return '\n'.join(lines)
 
 
