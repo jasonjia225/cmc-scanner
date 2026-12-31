@@ -1,13 +1,13 @@
-# 配套 position_monitor.py V5.0。首次使用时在 Run workflow 勾选 run_now。
-name: Four-market position monitor V5.0
-run-name: "Positions V5.0 · ${{ github.event_name }} · ${{ inputs.run_now && '首次建池或立即复查' || '常规检查' }}"
+# 配套 position_monitor.py V5.0.1。V4.4 升级后首次常规检查自动建池。
+name: Four-market position monitor V5.0.2
+run-name: "Positions V5.0.2 · ${{ github.event_name }} · ${{ inputs.run_now && '立即复查' || '常规检查' }}"
 "on":
   schedule:
     - cron: "7,37 * * * *"
   workflow_dispatch:
     inputs:
       run_now:
-        description: "首次建池或立即复查（不会重置已保存的名单）"
+        description: "立即复查（跳过半小时去重，首次升级无需勾选）"
         type: boolean
         required: false
         default: false
@@ -54,13 +54,19 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=vc-fixed-roster-v5&per_page=100" > "$RUNNER_TEMP/rosters.json"
           python - <<'PY'
           import json, os, pathlib
-          items = json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'rosters.json').read_text())['artifacts']
+          listing = json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'rosters.json').read_text())
+          items = listing['artifacts']
           runs = [item for item in items if item['name']=='vc-fixed-roster-v5' and not item['expired']
                   and (item.get('workflow_run') or {}).get('head_branch')==os.environ['GITHUB_REF_NAME']]
           if runs:
               rid = int(max(runs, key=lambda x: x['id'])['workflow_run']['id'])
               with open(os.environ['GITHUB_OUTPUT'],'a') as out:
                   print('run_id='+str(rid),file=out)
+          elif items or listing['total_count'] != 0 or pathlib.Path('position_reports/sent.json').exists():
+              msg = '发现旧名单或推送记录，当前分支没有可用备份。请先恢复原加密名单，已停止自动建池。'
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
+                  print(msg,file=out)
+              raise SystemExit('::error::'+msg)
           PY
       - name: Recover encrypted backup
         if: steps.backup.outputs.run_id != ''
@@ -83,13 +89,46 @@ jobs:
           if [[ ! -f position_reports/pool.bin || "$(date -u +%H)" == 00 ]]; then
             echo "backup=yes" >> "$GITHUB_OUTPUT"
           fi
-      - name: Verify positions and send only the two differences
+      - name: Check for a first installation or upgrade from V4.4
+        id: enrollment
+        if: steps.backup.outcome == 'success' && hashFiles('position_reports/pool.bin', 'position_reports/building.bin', 'position_reports/sent.json') == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_RUN: ${{ inputs.run_now || false }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/positions.yml/runs" \
+            -f branch="$GITHUB_REF_NAME" -f status=success -f per_page=30 > "$RUNNER_TEMP/history.json"
+          python - <<'PY'
+          import json, os, pathlib
+          history = json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'history.json').read_text())
+          runs = history['workflow_runs']
+          # A failed first regular check does not count as enrollment. Missing
+          # files alone never authorize starting over after a V5 success.
+          upgrade = bool(runs) and all(
+              r['head_branch'] == os.environ['GITHUB_REF_NAME'] and r['conclusion'] == 'success'
+              and r['display_title'].startswith('Positions V4.4 · ') for r in runs)
+          fresh = (not runs and history['total_count'] == 0 and
+                   (os.environ['GITHUB_RUN_NUMBER'] == '1' or os.environ['FORCE_RUN'] == 'true'))
+          if not (upgrade or fresh):
+              msg = '无法确认是首次安装。请先恢复原固定名单或建池进度，本轮没有更换账户。'
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
+                  print(msg,file=out)
+              raise SystemExit('::error::'+msg)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+              print('init=yes',file=out)
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
+              print('首次建池。核实进度将分轮保存，名单锁定后再推送持仓数据。',file=out)
+          PY
+      - name: Verify fixed accounts and report net quantity and total unrealized PnL
         id: scan
         env:
           VIKE_API_KEY: ${{ secrets.VIKE_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           FORCE_RUN: ${{ inputs.run_now || false }}
+          FIRST_ENROLLMENT: ${{ steps.enrollment.outputs.init }}
           VC_GOLD_UNITS_PER_LOT: ${{ vars.VC_GOLD_UNITS_PER_LOT }}
           VC_BTC_UNITS_PER_LOT: ${{ vars.VC_BTC_UNITS_PER_LOT }}
           VC_XYZ100_UNITS_PER_LOT: ${{ vars.VC_XYZ100_UNITS_PER_LOT }}
@@ -97,8 +136,11 @@ jobs:
         shell: bash
         run: |
           args=(--source fixed --scheduled)
+          if [[ "$FIRST_ENROLLMENT" == "yes" && ! -e position_reports/pool.bin && ! -e position_reports/building.bin && ! -e position_reports/sent.json ]]; then
+            args+=(--init-if-missing)
+          fi
           if [[ "$FORCE_RUN" == "true" ]]; then
-            args+=(--force --init-if-missing)
+            args+=(--force)
           fi
           python -u position_monitor.py "${args[@]}"
       - name: Save encrypted progress and delivery marker
