@@ -1,12 +1,13 @@
-# 覆盖 .github/workflows/positions.yml。保留主扫描器原有的独立触发方式。
-name: Four-market position monitor V4.3
+# 覆盖 .github/workflows/positions.yml。每小时第 07、37 分触发，独立于主扫描器。
+name: Four-market position monitor V4.4
+run-name: "Positions V4.4 · ${{ github.event_name }} · ${{ inputs.run_now && '立即重查' || '常规检查' }}"
 "on":
   schedule:
     - cron: "7,37 * * * *"
   workflow_dispatch:
     inputs:
       run_now:
-        description: "立即运行一次持仓监控（手动测试请勾选）"
+        description: "立即重查并推送（同一半小时已发送时才需要勾选）"
         type: boolean
         required: false
         default: false
@@ -14,13 +15,13 @@ name: Four-market position monitor V4.3
 permissions:
   contents: read
 
+concurrency:
+  group: hyperliquid-position-monitor-v4
+  cancel-in-progress: false
+
 jobs:
   monitor:
-    # 旧外部定时器发来的无参数 dispatch 不会再次扫描。
-    if: ${{ github.event_name == 'schedule' || inputs.run_now == true }}
-    concurrency:
-      group: hyperliquid-position-monitor-v4
-      cancel-in-progress: false
+    # 所有触发均进入程序。只有该半小时已推送成功时，程序才会对普通重复触发去重。
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -30,15 +31,37 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: python -m pip install "requests>=2.28,<3" tzdata
-      - uses: actions/cache@v6
+      - name: Install monitor dependencies
+        run: python -m pip install --disable-pip-version-check "requests>=2.32,<3" "cryptography>=43" tzdata
+      - name: Restore monitor progress and encrypted Vike index
+        uses: actions/cache/restore@v6
         with:
-          path: position_reports/latest.json
-          key: hl-positions-v4-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            position_reports/latest.json
+            position_reports/vike.bin
+            position_reports/sent.json
+          key: hl-positions-v44-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            hl-positions-v4-
-      - name: Read public positions and send report
+            hl-positions-v44-
+      - name: Verify positions on Hyperliquid and send the report
         env:
+          VIKE_API_KEY: ${{ secrets.VIKE_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python -u position_monitor.py --source free
+          FORCE_RUN: ${{ inputs.run_now || false }}
+        shell: bash
+        run: |
+          args=(--source auto --scheduled)
+          if [[ "$FORCE_RUN" == "true" ]]; then
+            args+=(--force)
+          fi
+          python -u position_monitor.py "${args[@]}"
+      - name: Save monitor progress
+        if: ${{ !cancelled() && (hashFiles('position_reports/latest.json', 'position_reports/vike.bin') != '') }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            position_reports/latest.json
+            position_reports/vike.bin
+            position_reports/sent.json
+          key: hl-positions-v44-${{ github.run_id }}-${{ github.run_attempt }}
