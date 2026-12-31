@@ -1,5 +1,6 @@
-"""胜利循环 · 四品种固定账户 V5.0.1 | Python 3.10+
-首次用 Vike 黄金、纳指、原油和 BTC 的完整候选排名建池。逐户核实各市场权益。
+"""胜利循环 · 四品种固定账户 V5.0.3 | Python 3.10+
+首次用 Vike 黄金、纳指、原油和 BTC 的候选名单建池。过期行只取地址，
+用 Hyperliquid 复查实际持仓后再排名。逐户核实各市场权益。
 固定名单只使用 Hyperliquid 公开只读接口重新核实。绝不随持仓变化替换地址。
 只报告总手数差（多头减空头）与总浮盈亏（多空按原正负号相加）。每手默认按一个原生数量单位展示。
 配置 VC_GOLD_UNITS_PER_LOT、VC_XYZ100_UNITS_PER_LOT、VC_CL_UNITS_PER_LOT、
@@ -29,6 +30,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 
+VERSION = 'V5.0.3'
 INFO = 'https://api.hyperliquid.xyz/info'
 URL = 'https://hypercore.goldrushdata.com/info'
 EQUITY_FLOOR = Decimal('100')
@@ -206,10 +208,11 @@ def lookup_order(queues):
 
 VIKE_URL = 'https://data.vike.io/v1/hyperliquid/positions'
 PAGE_SIZE = 5000
-# Bootstrap only. Ordinary fixed-cohort scans make no Vike calls.
+# Bootstrap only. The request ceiling includes retries, across all symbols.
 MAX_PAGES = 16
 NEW_PAGE_AGE = 30 * 60
-DISCOVERY_BUDGET = 100
+DISCOVERY_BUDGET = 180  # Within the same 810-second run budget.
+RETRY_DELAYS = (1, 3)
 GOLD, NASDAQ, OIL = VENUES['xyz']
 WEIGHTS = {'xyz': (GOLD, NASDAQ, GOLD, OIL, GOLD, NASDAQ, GOLD, OIL, GOLD, NASDAQ),
            'main': ('BTC',)}
@@ -284,6 +287,23 @@ def load_pool(path, cipher):
     return obj
 
 
+def candidate_time(row, now):
+    """Only a recent position state may supply size. Collection time can lag it."""
+    stamp = row.get('state_ts')
+    if stamp is None:
+        stamp = row.get('snapshot_ts')
+    if not isinstance(stamp, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+        if parsed.tzinfo is None:
+            return None
+        at = parsed.timestamp()
+    except (ValueError, OSError, OverflowError):
+        return None
+    return at if -90 <= now - at <= NEW_PAGE_AGE else None
+
+
 def decode_page(data, coin, now):
     rows = data['positions']
     cursor = data.get('nextCursor')
@@ -298,16 +318,20 @@ def decode_page(data, coin, now):
         addr = row['wallet'].lower()
         if row['symbol'] != coin or not ADDRESS.fullmatch(addr):
             raise Invalid('Vike 合约或地址不匹配')
-        stamp = row.get('state_ts') or row.get('snapshot_ts')
-        stamp = datetime.fromisoformat(stamp.replace('Z','+00:00'))
-        if stamp.tzinfo is None or not -90 <= now-stamp.timestamp() <= NEW_PAGE_AGE:
-            raise Invalid('建池排名包含过期记录，已放弃本次下载并等待重试。')
-        records.append((addr, stamp.timestamp(), abs(number(row['size_token']))))
+        at = candidate_time(row, now)
+        # Discard the untrusted size, not the candidate. Never use a delayed
+        # wallet's old position, even as a tie-breaker or at a page boundary.
+        size = None if at is None else abs(number(row['size_token']))
+        records.append((addr, at, size))
     return records, cursor
 
 
 class VikeDenied(Invalid):
     pass
+
+
+class VikeTransient(Invalid):
+    """Temporary transport or upstream failure. Messages never include URLs or tokens."""
 
 
 def download_page(client, key, coin, cursor, deadline):
@@ -319,60 +343,101 @@ def download_page(client, key, coin, cursor, deadline):
         raise Invalid('Vike 名单查询超时')
     try:
         with client.get(VIKE_URL, params=params, headers={'X-API-KEY': key},
-                        allow_redirects=False, timeout=(min(7, left), min(20, left))) as r:
+                        allow_redirects=False, timeout=(min(7, left), min(30, left))) as r:
+            if r.status_code in (408, 500, 502, 503, 504):
+                raise VikeTransient(f'Vike HTTP {r.status_code}')
             if r.status_code != 200:
                 error = VikeDenied if r.status_code in (401, 403, 429) else Invalid
                 raise error({401: 'Vike 密钥无效', 403: 'Vike 访问被拒绝',
                                429: 'Vike 限流或额度不足'}.get(
                                    r.status_code, f'Vike HTTP {r.status_code}'))
-            return decode_page(r.json(parse_float=Decimal), coin, int(time.time()))
+            try:
+                payload = r.json(parse_float=Decimal)
+            except ValueError:
+                raise VikeTransient('Vike 返回的 JSON 无效') from None
+            return decode_page(payload, coin, int(time.time()))
+    except requests.exceptions.SSLError:
+        raise Invalid('Vike 安全连接校验失败') from None
+    except requests.Timeout:
+        raise VikeTransient('Vike 请求超时') from None
+    except (requests.exceptions.ChunkedEncodingError, requests.exceptions.ContentDecodingError):
+        raise VikeTransient('Vike 响应传输不完整') from None
+    except requests.ConnectionError:
+        raise VikeTransient('Vike 连接失败') from None
     except requests.RequestException:
-        raise Invalid('Vike 连接失败或响应无效') from None
+        raise Invalid('Vike 请求异常') from None
     except FORMAT_ERRORS:
         raise Invalid('Vike 数据格式异常') from None
 
 
 def rankings(key, deadline):
-    """All four lists are frozen from one discovery run, or none are."""
+    """Read all pages. Unranked addresses must be resolved before selection."""
     remaining = MAX_PAGES
     mutex = threading.Lock()
     halted = threading.Event()
 
-    def discover(coin):
+    def read_page(session, coin, cursor, page_no):
         nonlocal remaining
+        for attempt in range(len(RETRY_DELAYS) + 1):
+            with mutex:
+                if halted.is_set() or remaining <= 0:
+                    raise Invalid('Vike 未能完整翻页，不用截断的排名建池。')
+                remaining -= 1
+            try:
+                return download_page(session, key, coin, cursor, deadline)
+            except VikeTransient as exc:
+                if attempt == len(RETRY_DELAYS) or time.monotonic()+RETRY_DELAYS[attempt]+1 >= deadline:
+                    raise Invalid(f'第 {page_no} 页 · {exc}，本轮未使用不完整名单。') from None
+                delay = RETRY_DELAYS[attempt]
+                note(f'{coin} 第 {page_no} 页 · {exc}，{delay} 秒后重试该页。')
+                if halted.wait(delay):
+                    raise Invalid('已停止本次名单查询。') from None
+
+    def discover(coin):
         cursor = None
         seen, rows = set(), {}
         with requests.Session() as session:
             while True:
-                with mutex:
-                    if halted.is_set() or remaining <= 0:
-                        raise Invalid('Vike 未能完整翻页，不用截断的排名建池。')
-                    remaining -= 1
-                try:
-                    page, cursor = download_page(session, key, coin, cursor, deadline)
-                except Invalid:
-                    halted.set()
-                    raise
+                page, cursor = read_page(session, coin, cursor, len(seen)+1)
                 for addr, stamp, size in page:
                     old = rows.get(addr)
+                    if stamp is None:
+                        rows.setdefault(addr, (None, None))
+                        continue
                     if old is not None and old[0] == stamp and old[1] != size:
                         raise Invalid('同一时刻存在矛盾仓位，等待下一次完整排名。')
-                    if old is None or stamp > old[0]:
+                    if old is None or old[0] is None or stamp > old[0]:
                         rows[addr] = (stamp, size)
                 if not cursor:
                     break
                 if cursor in seen:
                     raise Invalid('Vike 返回重复翻页标记')
                 seen.add(cursor)
-        ordered = sorted((a for a in rows if rows[a][1] > 0),
-                         key=lambda a: (-rows[a][1], a))
-        if not ordered:
+        sizes = {a: size for a, (_, size) in rows.items() if size is None or size > 0}
+        if not sizes:
             raise Invalid('Vike 未取得有效排名，未新建名单。')
-        return ordered
+        return sizes
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    rank, review = {}, {}
+    with ThreadPoolExecutor(max_workers=2) as pool:
         jobs = {pool.submit(discover, c): c for c in ASSETS}
-        return {jobs[f]: f.result() for f in as_completed(jobs)}
+        for f in as_completed(jobs):
+            coin = jobs[f]
+            try:
+                sizes = f.result()
+            except Invalid as exc:
+                halted.set()
+                for task in jobs:
+                    task.cancel()
+                raise Invalid(f'{coin} ｜ {exc}') from None
+            if None in sizes.values():
+                # Keep exact decimal weights only in encrypted progress until
+                # the affected symbol can be sorted. No PnL or balances here.
+                review[coin] = {a: str(q) if q is not None else None for a, q in sizes.items()}
+                note(f'{coin} 时间异常或过期 {sum(q is None for q in sizes.values()):,} 条，仅保留地址，待逐户复查。')
+            else:
+                rank[coin] = sorted(sizes, key=lambda a: (-sizes[a], a))
+    return rank, review
 
 
 def select(state, venue):
@@ -421,30 +486,56 @@ def queue(pools):
     return lookup_order({v: (pools[v], None) for v in VENUES})
 
 
+def review_queue(review):
+    """One clearinghouse read verifies all flagged symbols on the same DEX."""
+    return {v: list(dict.fromkeys(addr for coin in coins
+                                  for addr, size in review.get(coin, {}).items()
+                                  if size is None))
+            for v, coins in VENUES.items()}
+
+
 def build_pool(path, key, cipher, reader, allow_new):
-    """Persist only the initial ranking and eligibility flags during selection."""
+    """Repair uncertain candidates first, then freeze the order and verify picks."""
     progress = path / BUILD
     if progress.exists():
         state = unseal(progress, cipher)
-        if (state.get('phase') != 'building' or set(state['rank']) != set(ASSETS)
+        review = state.get('review', {})
+        if (state.get('phase') != 'building' or not isinstance(review, dict)
+                or set(state['rank']) != set(ASSETS) - set(review) or not set(review) <= set(ASSETS)
+                or any(not isinstance(sizes, dict) or not sizes or not valid_list(list(sizes))
+                       for sizes in review.values())
                 or set(state['verified']) != set(VENUES)
                 or any(not valid_list(seq) or not seq for seq in state['rank'].values())):
             raise Invalid('建池进度校验失败，未重置。')
         note('继续核实首批固定名单。')
     else:
         if not allow_new:
-            raise Invalid('未找到固定名单。首次运行请在 Run workflow 勾选“首次建池或立即复查”。已有名单请先恢复备份。')
-        state = dict(schema=SCHEMA, phase='building', start=int(time.time()),
-                     rank=rankings(key, min(reader.deadline, time.monotonic()+DISCOVERY_BUDGET)),
+            raise Invalid('未找到固定名单或建池进度，请核对工作流的首次建池检查或恢复备份。')
+        start = int(time.time())
+        rank, review = rankings(key, min(reader.deadline, time.monotonic()+DISCOVERY_BUDGET))
+        state = dict(schema=SCHEMA, phase='building', start=start, rank=rank, review=review,
                      verified={v: {} for v in VENUES})
         seal(progress, state, cipher)
-        note('已冻结四个品种的候选排名，开始核实权益与持仓。')
+        note('已保存四个品种的候选名单，开始核实权益与持仓。')
 
     attempted = set()
     while True:
-        pools = {v: select(state, v) for v in VENUES}
         known = state['verified']
-        pending = {v: [a for a in seq if a not in known[v]] for v, seq in pools.items()}
+        if review:
+            pending = review_queue(review)
+            if not any(pending.values()):
+                for coin, sizes in review.items():
+                    # Verified closed and low-equity addresses have weight zero.
+                    # select() also excludes them by their verified holdings.
+                    state['rank'][coin] = sorted(sizes, key=lambda a: (-number(sizes[a]), a))
+                state.pop('review')
+                review = {}
+                seal(progress, state, cipher)
+                note('时间异常账户复查完成，已按核实后的持仓数量更新候选排名。')
+                continue
+        else:
+            pools = {v: select(state, v) for v in VENUES}
+            pending = {v: [a for a in seq if a not in known[v]] for v, seq in pools.items()}
         if not any(pending.values()):
             if not all(pools.values()):
                 raise Invalid('某个市场没有符合条件的账户，无法建池。')
@@ -474,6 +565,10 @@ def build_pool(path, key, cipher, reader, allow_new):
                 # None denotes verified equity <= 100. An empty list also cannot
                 # qualify on this venue. No outstanding request gets such a flag.
                 known[venue][addr] = sorted(hits or {})
+                for coin in VENUES[venue]:
+                    if coin in review and addr in review[coin]:
+                        qty = hits[coin][0] if hits and coin in hits else ZERO
+                        review[coin][addr] = str(abs(qty))
         if not any(batch.values()):
             raise Invalid('这一批地址均未能核实，保留进度，下轮重试。')
         seal(progress, state, cipher)
@@ -636,7 +731,7 @@ def render(result, factors=None):
     when = nz(end)
     if result.get('first') is not None:
         when = nz(result['first']) + '–' + nz(end, '%H:%M' if nz(result['first'],'%m%d')==nz(end,'%m%d') else '%m-%d %H:%M')
-    lines = ['📊 胜利循环｜四品种持仓 V5.0.1', f'{when} 新西兰时间 · {label}']
+    lines = [f'📊 胜利循环｜四品种持仓 {VERSION}', f'{when} 新西兰时间 · {label}']
     for coin, title in ASSETS.items():
         lines.extend(('', title))
         m = result['assets'][coin]
@@ -722,6 +817,8 @@ def main(argv=None):
     if preview and path.resolve()==Path('position_reports').resolve():
         ap.error('预览请使用独立目录')
     scheduled = args.scheduled and not preview
+    if scheduled and mode == 'fixed':
+        note(f'固定账户监测 {VERSION}')
     slot = int(time.time())//1800
     if scheduled and not args.force and already_sent(path, slot, mode):
         note('该半小时已成功推送，本次不重复。')
