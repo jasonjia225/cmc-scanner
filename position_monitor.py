@@ -1,15 +1,18 @@
-"""胜利循环 · 四品种持仓 V4.4 | Python 3.10+
-auto 模式按小时从 Vike 获取候选名单，在 Hyperliquid 分市场核实最新权益和头寸。
-仅保留合约账户权益严格超过 100 美元且持仓不为零的记录。每轮 xyz 最多 4500 户，
-BTC 最多 2000 户。缺少密钥或名单失效时明确标记榜单回退。vike 模式禁止回退。
-free 为原榜单模式。goldrush 需明确指定，可能产生费用。--snapshot 离线回放。
---no-send 预览不发消息。--scheduled 用于 GitHub 自动去重，--force 手动复查。
+"""胜利循环 · 四品种固定账户 V5.0.1 | Python 3.10+
+首次用 Vike 黄金、纳指、原油和 BTC 的完整候选排名建池。逐户核实各市场权益。
+固定名单只使用 Hyperliquid 公开只读接口重新核实。绝不随持仓变化替换地址。
+只报告总手数差（多头减空头）与总浮盈亏（多空按原正负号相加）。每手默认按一个原生数量单位展示。
+配置 VC_GOLD_UNITS_PER_LOT、VC_XYZ100_UNITS_PER_LOT、VC_CL_UNITS_PER_LOT、
+VC_BTC_UNITS_PER_LOT 后按对应的每手数量折算。这不代表任何经纪商的每手规格。
+--no-send 使用独立预览目录。--force 只影响半小时推送去重。
+--source goldrush 是原有可选付费快照，只有显式指定才会使用。
 """
+
+
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from email.utils import parsedate_to_datetime
-from bisect import bisect_right
+from itertools import islice
 import threading
 import argparse
 import base64
@@ -17,7 +20,6 @@ import hashlib
 import json
 import os
 import re
-import sys
 import time
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -27,7 +29,6 @@ from zoneinfo import ZoneInfo
 import requests
 
 
-BOARD = 'https://stats-data.hyperliquid.xyz/Mainnet/leaderboard'
 INFO = 'https://api.hyperliquid.xyz/info'
 URL = 'https://hypercore.goldrushdata.com/info'
 EQUITY_FLOOR = Decimal('100')
@@ -38,15 +39,12 @@ UNITS = {'xyz:GOLD':'GOLD','BTC':'BTC','xyz:XYZ100':'XYZ100','xyz:CL':'CL'}
 ZERO = Decimal(0)
 MAX_AGE = 900
 MIN_GAP = 480
-REQUEST_INTERVAL = 0.118
-# One xyz query returns all three contracts. At 0.118 s per call the
-# 6,500 lookups take ~767 s. Reserve 90 s for setup, final I/O and delivery.
+# Shared across all threads, retries, venues and initialization batches.
+REQUEST_INTERVAL = 0.112
 RUN_BUDGET = 810
 BATCH = {'xyz':4500, 'main':2000}
-# A response must be fresh on receipt. Allow time to collect the rest of
-# this same scan before aggregating it. No old scan's PnL is reused.
 RESPONSE_MAX_AGE = 90
-FREE_REPORT_MAX_AGE = 900
+SCAN_MAX_AGE = 900
 ADDRESS = re.compile('0x[0-9a-f]{40}')
 FORMAT_ERRORS = (TypeError, AttributeError, KeyError, ValueError, ArithmeticError)
 
@@ -123,43 +121,6 @@ def fetch(previous):
     return raw
 
 
-def public_id(address):
-    return hashlib.sha256(address.encode('ascii')).hexdigest()[:32]
-
-
-def address_pool(data):
-    # Only use the board for discovery. An old accountValue never admits or
-    # excludes a position. Read current per-DEX equity with the position.
-    eligible = {}
-    for r in data['leaderboardRows']:
-        try:
-            a = r['ethAddress'].lower()
-            if not ADDRESS.fullmatch(a):
-                continue
-            eligible[public_id(a)] = a
-        except (Invalid, *FORMAT_ERRORS):
-            continue
-    return eligible
-
-
-def leaderboard():
-    for attempt in range(2):
-        try:
-            with requests.get(BOARD, timeout=(5, 24)) as r:
-                r.raise_for_status()
-                modified = r.headers.get('Last-Modified') or r.headers.get('Date')
-                timestamp = int(parsedate_to_datetime(modified).timestamp())
-                if not -60 <= time.time() - timestamp <= 7200:
-                    raise ValueError('stale board')
-                eligible = address_pool(r.json())
-                if eligible:
-                    return eligible, timestamp
-        except (requests.RequestException, *FORMAT_ERRORS):
-            if not attempt:
-                time.sleep(1)
-    raise RuntimeError('未取得有效的近期榜单。保留旧记录，跳过本次统计。')
-
-
 class Reader:
     """Read only. Pace the whole process, including retries, below 9 requests/s."""
     def __init__(self, deadline):
@@ -191,14 +152,16 @@ class Reader:
                     return '超时'
                 self.next_request = started + self.interval
             try:
-                with self.local.session.post(INFO, json=payload, timeout=(4, 9)) as resp:
+                with self.local.session.post(INFO, json=payload, timeout=(4, 9), allow_redirects=False) as resp:
                     if resp.status_code == 429:
                         with self.lock:
                             self.next_request = max(self.next_request, time.monotonic() + 3)
                         reason = '接口限流'
                         continue
-                    resp.raise_for_status()
-                    ts, pos = current_positions(resp.json(),venue)
+                    if resp.status_code != 200:
+                        reason = '接口请求失败'
+                        continue
+                    ts, pos = current_positions(resp.json(parse_float=Decimal),venue)
                     if -30 <= time.time() - ts <= RESPONSE_MAX_AGE:
                         return ts, pos
                     reason = '时间异常'
@@ -211,9 +174,10 @@ class Reader:
 
 def current_positions(data,venue):
     hits={}
+    seen=set()
     if type(data['time']) is not int or not isinstance(data['assetPositions'],list):
         raise Invalid('快照缺失')
-    # The free source is per-DEX. It does not report unified wallet equity.
+    # Account value is evaluated on the specific DEX, separately for xyz and main.
     if number(data['marginSummary']['accountValue']) <= EQUITY_FLOOR:
         return data['time']/1000,None
     for item in data['assetPositions']:
@@ -221,31 +185,363 @@ def current_positions(data,venue):
         coin=pos['coin']
         if coin not in VENUES[venue]:
             continue
-        if coin in hits:
+        if coin in seen:
             raise Invalid('同一地址同一合约重复')
+        seen.add(coin)
         size=number(pos['szi'])
         if size:
             hits[coin]=(size,number(pos['unrealizedPnl']))
     return data['time']/1000,hits
 
 
+def lookup_order(queues):
+    """Spread each venue's requests over the same window, keeping its priority order."""
+    slots=max((len(keys) for keys,_ in queues.values()),default=0)
+    for slot in range(slots):
+        for venue,(keys,_) in queues.items():
+            i=slot*len(keys)//slots
+            if i<(slot+1)*len(keys)//slots:
+                yield venue,keys[i]
+
+
+VIKE_URL = 'https://data.vike.io/v1/hyperliquid/positions'
+PAGE_SIZE = 5000
+# Bootstrap only. Ordinary fixed-cohort scans make no Vike calls.
+MAX_PAGES = 16
+NEW_PAGE_AGE = 30 * 60
+DISCOVERY_BUDGET = 100
+GOLD, NASDAQ, OIL = VENUES['xyz']
+WEIGHTS = {'xyz': (GOLD, NASDAQ, GOLD, OIL, GOLD, NASDAQ, GOLD, OIL, GOLD, NASDAQ),
+           'main': ('BTC',)}
+
+
+def note(message, warning=False):
+    """Messages must be fixed text or counters. No external response bodies."""
+    print(('::warning::' if warning and os.getenv('GITHUB_ACTIONS') else '') + message,
+          flush=True)
+    filename = os.getenv('GITHUB_STEP_SUMMARY')
+    if filename:
+        with open(filename, 'a', encoding='utf-8') as stream:
+            stream.write(message + '\n\n')
+
+
+def atomic(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name('.' + path.name + '.tmp')
+    temp.write_bytes(data)
+    temp.replace(path)
+
+
+# Never put a plaintext address list in a GitHub cache, report or artifact.
+SCHEMA = 'fixed-pm5'
+BUILD = 'building.bin'
+POOL = 'pool.bin'
+BLOCK_SIZE = 900
+
+
+def vault(key):
+    if not key:
+        raise Invalid('请保留原有 VIKE_API_KEY，用于创建和读取加密名单。')
+    try:
+        from cryptography.fernet import Fernet
+    except ImportError:
+        raise Invalid('缺少 cryptography，请使用配套工作流。') from None
+    return Fernet(base64.urlsafe_b64encode(
+        hashlib.sha256(b'victory-cycle/pm5/fixed-roster\0' + key.encode()).digest()))
+
+
+def seal(path, state, cipher):
+    payload = json.dumps(state, ensure_ascii=True, separators=(',', ':')).encode()
+    atomic(path, cipher.encrypt(payload))
+
+
+def unseal(path, cipher):
+    from cryptography.fernet import InvalidToken
+    try:
+        obj = json.loads(cipher.decrypt(path.read_bytes()))
+        if obj['schema'] != SCHEMA or type(obj['start']) is not int:
+            raise Invalid('名单格式异常，已停止。')
+        return obj
+    except (OSError, InvalidToken, *FORMAT_ERRORS):
+        raise Invalid('无法读取加密名单，请核对原 VIKE_API_KEY 或恢复备份。不会自动更换账户。') from None
+
+
+def valid_list(seq):
+    return (isinstance(seq, list) and len(set(seq)) == len(seq) and
+            all(isinstance(a, str) and ADDRESS.fullmatch(a) for a in seq))
+
+
+def load_pool(path, cipher):
+    obj = unseal(path / POOL, cipher)
+    try:
+        pools = obj['pools']
+        if (obj['phase'] != 'fixed' or set(pools) != set(VENUES) or
+                any(not valid_list(pools[v]) or not 0 < len(pools[v]) <= BATCH[v]
+                    for v in VENUES)):
+            raise Invalid('固定账户池校验失败，未替换名单。')
+    except FORMAT_ERRORS:
+        raise Invalid('无效的固定账户池。') from None
+    return obj
+
+
+def decode_page(data, coin, now):
+    rows = data['positions']
+    cursor = data.get('nextCursor')
+    if not isinstance(rows, list) or len(rows) > PAGE_SIZE:
+        raise Invalid('Vike 名单格式异常')
+    if cursor is not None and (not isinstance(cursor, str) or len(cursor) > 8192):
+        raise Invalid('Vike 翻页标记异常')
+    if not rows and cursor:
+        raise Invalid('Vike 返回空的中间页')
+    records = []
+    for row in rows:
+        addr = row['wallet'].lower()
+        if row['symbol'] != coin or not ADDRESS.fullmatch(addr):
+            raise Invalid('Vike 合约或地址不匹配')
+        stamp = row.get('state_ts') or row.get('snapshot_ts')
+        stamp = datetime.fromisoformat(stamp.replace('Z','+00:00'))
+        if stamp.tzinfo is None or not -90 <= now-stamp.timestamp() <= NEW_PAGE_AGE:
+            raise Invalid('建池排名包含过期记录，已放弃本次下载并等待重试。')
+        records.append((addr, stamp.timestamp(), abs(number(row['size_token']))))
+    return records, cursor
+
+
+class VikeDenied(Invalid):
+    pass
+
+
+def download_page(client, key, coin, cursor, deadline):
+    params = {'symbol': coin, 'open_only': 'true', 'limit': PAGE_SIZE}
+    if cursor:
+        params['cursor'] = cursor
+    left = deadline - time.monotonic()
+    if left <= 1:
+        raise Invalid('Vike 名单查询超时')
+    try:
+        with client.get(VIKE_URL, params=params, headers={'X-API-KEY': key},
+                        allow_redirects=False, timeout=(min(7, left), min(20, left))) as r:
+            if r.status_code != 200:
+                error = VikeDenied if r.status_code in (401, 403, 429) else Invalid
+                raise error({401: 'Vike 密钥无效', 403: 'Vike 访问被拒绝',
+                               429: 'Vike 限流或额度不足'}.get(
+                                   r.status_code, f'Vike HTTP {r.status_code}'))
+            return decode_page(r.json(parse_float=Decimal), coin, int(time.time()))
+    except requests.RequestException:
+        raise Invalid('Vike 连接失败或响应无效') from None
+    except FORMAT_ERRORS:
+        raise Invalid('Vike 数据格式异常') from None
+
+
+def rankings(key, deadline):
+    """All four lists are frozen from one discovery run, or none are."""
+    remaining = MAX_PAGES
+    mutex = threading.Lock()
+    halted = threading.Event()
+
+    def discover(coin):
+        nonlocal remaining
+        cursor = None
+        seen, rows = set(), {}
+        with requests.Session() as session:
+            while True:
+                with mutex:
+                    if halted.is_set() or remaining <= 0:
+                        raise Invalid('Vike 未能完整翻页，不用截断的排名建池。')
+                    remaining -= 1
+                try:
+                    page, cursor = download_page(session, key, coin, cursor, deadline)
+                except Invalid:
+                    halted.set()
+                    raise
+                for addr, stamp, size in page:
+                    old = rows.get(addr)
+                    if old is not None and old[0] == stamp and old[1] != size:
+                        raise Invalid('同一时刻存在矛盾仓位，等待下一次完整排名。')
+                    if old is None or stamp > old[0]:
+                        rows[addr] = (stamp, size)
+                if not cursor:
+                    break
+                if cursor in seen:
+                    raise Invalid('Vike 返回重复翻页标记')
+                seen.add(cursor)
+        ordered = sorted((a for a in rows if rows[a][1] > 0),
+                         key=lambda a: (-rows[a][1], a))
+        if not ordered:
+            raise Invalid('Vike 未取得有效排名，未新建名单。')
+        return ordered
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = {pool.submit(discover, c): c for c in ASSETS}
+        return {jobs[f]: f.result() for f in as_completed(jobs)}
+
+
+def select(state, venue):
+    """Reserve unverified ranks, then refill vacancies until every pick is verified.
+
+    With three liquid lists a 10-slot pass contributes five GOLD, three XYZ100,
+    two CL. Duplicate wallets take one slot. Each list walks to its next best
+    unused address, and if exhausted, yields its unused slots to the others.
+    """
+    known = state['verified'][venue]
+    queues = {c: iter(state['rank'][c]) for c in VENUES[venue]}
+    chosen = {}
+    while queues and len(chosen) < BATCH[venue]:
+        for coin in WEIGHTS[venue]:
+            if coin not in queues:
+                continue
+            for a in queues[coin]:
+                if a in chosen or (a in known and coin not in known[a]):
+                    continue
+                chosen[a] = coin
+                break
+            else:
+                del queues[coin]
+            if len(chosen) == BATCH[venue]:
+                break
+    return list(chosen)
+
+
+def query(reader, jobs):
+    """At most one task per (DEX, wallet) here. Failures stay unknown."""
+    results = {v: {} for v in VENUES}
+    with ThreadPoolExecutor(max_workers=22) as pool:
+        tasks = {pool.submit(reader.fetch, addr, venue): (venue, addr)
+                 for venue, addr in jobs}
+        for i, f in enumerate(as_completed(tasks), 1):
+            venue, addr = tasks[f]
+            result = f.result()
+            if isinstance(result, tuple):
+                results[venue][addr] = result
+            if i % 1000 == 0:
+                print(f'已处理 {i:,} 个查询任务。', flush=True)
+    return results
+
+
+def queue(pools):
+    return lookup_order({v: (pools[v], None) for v in VENUES})
+
+
+def build_pool(path, key, cipher, reader, allow_new):
+    """Persist only the initial ranking and eligibility flags during selection."""
+    progress = path / BUILD
+    if progress.exists():
+        state = unseal(progress, cipher)
+        if (state.get('phase') != 'building' or set(state['rank']) != set(ASSETS)
+                or set(state['verified']) != set(VENUES)
+                or any(not valid_list(seq) or not seq for seq in state['rank'].values())):
+            raise Invalid('建池进度校验失败，未重置。')
+        note('继续核实首批固定名单。')
+    else:
+        if not allow_new:
+            raise Invalid('未找到固定名单。首次运行请在 Run workflow 勾选“首次建池或立即复查”。已有名单请先恢复备份。')
+        state = dict(schema=SCHEMA, phase='building', start=int(time.time()),
+                     rank=rankings(key, min(reader.deadline, time.monotonic()+DISCOVERY_BUDGET)),
+                     verified={v: {} for v in VENUES})
+        seal(progress, state, cipher)
+        note('已冻结四个品种的候选排名，开始核实权益与持仓。')
+
+    attempted = set()
+    while True:
+        pools = {v: select(state, v) for v in VENUES}
+        known = state['verified']
+        pending = {v: [a for a in seq if a not in known[v]] for v, seq in pools.items()}
+        if not any(pending.values()):
+            if not all(pools.values()):
+                raise Invalid('某个市场没有符合条件的账户，无法建池。')
+            # Never freeze an unverified address or bring cached balances into a report.
+            final = dict(schema=SCHEMA, phase='fixed', start=state['start'],
+                         sealed_at=int(time.time()), pools=pools)
+            if (path / POOL).exists():
+                raise Invalid('已存在固定名单，不允许覆盖。')
+            seal(path / POOL, final, cipher)
+            fixed = load_pool(path, cipher)
+            progress.unlink(missing_ok=True)
+            note(f"已锁定 xyz {len(pools['xyz']):,} 个不同地址及 BTC {len(pools['main']):,} 个地址。")
+            return fixed
+        room = int((reader.deadline - time.monotonic() - 13) / reader.interval)
+        if room <= 0:
+            note('建池进度已保存，下轮继续。未用不完整的账户池推送。')
+            return None
+        jobs = list(islice((j for j in queue(pending) if j not in attempted),
+                           min(BLOCK_SIZE, room)))
+        if not jobs:
+            note('尚有未核实的高排名账户，已保存进度，下轮重试。', True)
+            return None
+        attempted.update(jobs)
+        batch = query(reader, jobs)
+        for venue in VENUES:
+            for addr, (_, hits) in batch[venue].items():
+                # None denotes verified equity <= 100. An empty list also cannot
+                # qualify on this venue. No outstanding request gets such a flag.
+                known[venue][addr] = sorted(hits or {})
+        if not any(batch.values()):
+            raise Invalid('这一批地址均未能核实，保留进度，下轮重试。')
+        seal(progress, state, cipher)
+        print('核实进度  ' + ' / '.join(f'{v} {len(known[v]):,}' for v in VENUES),
+              flush=True)
+
+
 def summary(pairs):
-    """Only size determines the side. Sum both sides' signed unrealized PnL."""
-    longs=shorts=0
-    buy=sell=long_pnl=short_pnl=ZERO
-    for qty,pnl in pairs:
-        if qty>0:
-            longs+=1
-            buy+=qty
-            long_pnl+=pnl
-        elif qty<0:
-            shorts+=1
-            sell-=qty
-            short_pnl+=pnl
-    return dict(holders=longs+shorts,long_count=longs,short_count=shorts,
-                long_qty=buy,short_qty=sell,net_qty=buy-sell,
-                long_pnl_usd=long_pnl,short_pnl_usd=short_pnl,
-                total_pnl_usd=long_pnl+short_pnl)
+    """Both szi and unrealizedPnl already carry their own signs. Sum each as received."""
+    net = total_pnl = ZERO
+    for qty, pnl in pairs:
+        qty, pnl = number(qty), number(pnl)
+        if qty:
+            net += qty
+            total_pnl += pnl
+    return dict(net_qty=net, total_pnl_usd=total_pnl)
+
+
+def fixed_report(fixed, reader):
+    pools = fixed['pools']
+    note('本轮逐户核实固定名单。')
+    results = query(reader, queue(pools))
+    # Allow a second pass only for transient misses. A successful low-equity
+    # or empty wallet stays in the cohort and never needs a replacement.
+    missing = {v: [a for a in pools[v] if a not in results[v]] for v in VENUES}
+    available = int((reader.deadline-time.monotonic()-13)/reader.interval)
+    if any(missing.values()) and available > 0:
+        retried = query(reader, islice(queue(missing), available))
+        for v in VENUES:
+            results[v].update(retried[v])
+    now = time.time()
+    stamps, assets = [], {}
+    for v, coins in VENUES.items():
+        good = {a: r for a, r in results[v].items() if -30 <= now-r[0] <= SCAN_MAX_AGE}
+        if set(good) != set(pools[v]):
+            note(f'{v} 固定名单有未核实地址，对应品种缺报。', True)
+            for coin in coins:
+                assets[coin] = {'error': '本轮未核实完整，数据暂缺'}
+            continue
+        stamps.extend(ts for ts, _ in good.values())
+        for coin in coins:
+            # Use every currently held symbol, regardless of the initial selection.
+            assets[coin] = summary(hits[coin] for _, hits in good.values()
+                                   if hits and coin in hits)
+    if not stamps:
+        raise Invalid('两个市场的固定名单都未完整核实，不推送缺失或虚假零值。')
+    if any(len(pools[v]) < BATCH[v] for v in VENUES):
+        note('初次建池时合格账户不足，已保留全部可核实的合格账户。', True)
+    return dict(mode='fixed', first=int(min(stamps)), timestamp=int(max(stamps)), assets=assets)
+
+
+def online_scan(path, key, allow_new, deadline):
+    cipher = vault(key)
+    path.mkdir(parents=True, exist_ok=True)
+    reader = Reader(deadline)
+    if (path / POOL).exists():
+        fixed = load_pool(path, cipher)
+    else:
+        if (path/'sent.json').exists():
+            raise Invalid('已有推送记录但固定名单丢失，先恢复加密备份。')
+        fixed = build_pool(path, key, cipher, reader, allow_new)
+        if fixed is None:
+            return None
+        required = sum(map(len, fixed['pools'].values())) * reader.interval + 20
+        if deadline - time.monotonic() < required:
+            note('建池完成，下轮将用全新的持仓数据推送首份报告。')
+            return None
+    return fixed_report(fixed, reader)
 
 
 def whole_market(rows):
@@ -281,7 +577,9 @@ def whole_market(rows):
         raise Invalid('过滤前多空总量不平衡，疑似缺页')
     if missing==len(rows):
         raise Invalid('账户价值全部未知')
-    return dict(summary(selected),unknown=missing,raw_rows=len(rows))
+    if missing:
+        raise Invalid('部分权益未知，无法核实合计值')
+    return summary(selected)
 
 
 def full_report(raw,previous,now,mode):
@@ -305,347 +603,6 @@ def full_report(raw,previous,now,mode):
     return dict(mode=mode,snapshot_id=sid,timestamp=t,assets=assets)
 
 
-def priority_keys(accounts,previous,venue):
-    rec=previous.get('next',{}).get(venue,{})
-    held=dict.fromkeys(k for k in rec.get('held',[]) if k in accounts)
-    return list(held)[:int(BATCH[venue]*.80)]
-
-
-def rotate(accounts,previous,venue):
-    """Keep rechecking open accounts and rotate the rest. Never reuse old PnL."""
-    keys=sorted(accounts)
-    limit=BATCH[venue]
-    rec=previous.get('next',{}).get(venue,{})
-    retained=priority_keys(accounts,previous,venue)
-    first=bisect_right(keys,rec.get('cursor',''))
-    keep=set(retained)
-    extra=[k for k in keys[first:]+keys[:first] if k not in keep][:limit-len(keep)]
-    return retained+extra,extra[-1] if extra else ''
-
-
-def lookup_order(queues):
-    """Spread each venue's requests over the same window, keeping its priority order."""
-    slots=max((len(keys) for keys,_ in queues.values()),default=0)
-    for slot in range(slots):
-        for venue,(keys,_) in queues.items():
-            i=slot*len(keys)//slots
-            if i<(slot+1)*len(keys)//slots:
-                yield venue,keys[i]
-
-
-def run_queries(accounts, queues, deadline, vike=False):
-    reader=Reader(deadline)
-    if vike:
-        reader.interval=0.112  # <= 536/min, 1072 of 1200 weight, including retries
-    kept={v:{} for v in VENUES}
-    note(f"Hyperliquid 开始核实，xyz {len(queues['xyz'][0]):,} 户，BTC {len(queues['main'][0]):,} 户。")
-    with ThreadPoolExecutor(max_workers=22) as pool:
-        tasks={}
-        for v,tag in lookup_order(queues):
-            tasks[pool.submit(reader.fetch,accounts[tag],v)]=(v,tag)
-        for done, future in enumerate(as_completed(tasks), 1):
-            if done % 1000 == 0:
-                print(f'已处理 {done:,} / {len(tasks):,} 个查询任务', flush=True)
-            v,k=tasks[future]
-            ret=future.result()
-            if isinstance(ret,tuple):
-                kept[v][k]=ret
-    return kept
-
-
-def free_report(previous,accounts,board_at,deadline):
-    queues={v:rotate(accounts,previous,v) for v in VENUES}
-    kept=run_queries(accounts, queues, deadline)
-    times=[]
-    now=time.time()
-    assets={}
-    next_round={}
-    for v,(keys,cursor) in queues.items():
-        valid={k:kept[v][k] for k in keys if k in kept[v] and -30<=now-kept[v][k][0]<=FREE_REPORT_MAX_AGE}
-        times.extend(ts for ts,hits in valid.values())
-        held=[k for k,(ts,hits) in valid.items() if hits]
-        # If the deadline cut off the tail, resume at the last completed
-        # rotating address. A retained holder is not a rotation cursor.
-        if cursor and cursor not in kept[v]:
-            prior=previous.get('next',{}).get(v,{})
-            retained=set(priority_keys(accounts,previous,v))
-            cursor=next((k for k in reversed(keys) if k in kept[v] and k not in retained),
-                        prior.get('cursor',''))
-        next_round[v]={'held':held,'cursor':cursor}
-        for coin in VENUES[v]:
-            if not valid:
-                assets[coin]={'error':'本轮未取得有效持仓'}
-                continue
-            qualified=[hits for ts,hits in valid.values() if hits is not None]
-            positions=[hits[coin] for hits in qualified if coin in hits]
-            assets[coin]=dict(summary(positions),checked=len(valid),qualified=len(qualified),
-                              failed=len(keys)-len(valid))
-    if not times:
-        raise Invalid('接口不可用，未使用旧记录')
-    return dict(mode='free',timestamp=int(max(times)),first=int(min(times)),board_at=board_at,
-                pool_size=len(accounts),assets=assets,next=next_round)
-
-
-# Vike is an address index only. Never use its PnL, account values or
-# balances to admit a position, even if the row happens to include them.
-VIKE_URL = 'https://data.vike.io/v1/hyperliquid/positions'
-PAGE_SIZE = 5000
-# One refresh per UTC hour with a restored cache. 16 * 24 = 384 requests.
-MAX_PAGES = 16
-INDEX_AGE = 90 * 60
-NEW_PAGE_AGE = 30 * 60
-DISCOVERY_BUDGET = 100
-GOLD, NASDAQ, OIL = VENUES['xyz']
-WEIGHTS = {'xyz': (GOLD, NASDAQ, GOLD, OIL, GOLD, NASDAQ, GOLD, OIL, GOLD, NASDAQ),
-           'main': ('BTC',)}
-
-
-def note(message, warning=False):
-    """Messages must be fixed text or counters. No external response bodies."""
-    print(('::warning::' if warning and os.getenv('GITHUB_ACTIONS') else '') + message,
-          flush=True)
-    filename = os.getenv('GITHUB_STEP_SUMMARY')
-    if filename:
-        with open(filename, 'a', encoding='utf-8') as stream:
-            stream.write(message + '\n\n')
-
-
-def atomic(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name('.' + path.name + '.tmp')
-    temp.write_bytes(data)
-    temp.replace(path)
-
-
-def decode_page(data, coin, now):
-    """Multiple node-state timestamps can coexist in a discovery page."""
-    rows = data['positions']
-    cursor = data.get('nextCursor')
-    if not isinstance(rows, list) or len(rows) > PAGE_SIZE:
-        raise Invalid('Vike 名单格式异常')
-    if cursor is not None and (not isinstance(cursor, str) or len(cursor) > 8192):
-        raise Invalid('Vike 翻页标记异常')
-    if not rows and cursor:
-        raise Invalid('Vike 返回空的中间页')
-    addresses = set()
-    oldest = now
-    omitted = 0
-    for row in rows:
-        addr = row['wallet'].lower()
-        if row['symbol'] != coin or not ADDRESS.fullmatch(addr):
-            raise Invalid('Vike 合约或地址不匹配')
-        if not number(row['size_token']):
-            continue
-        stamp = row.get('state_ts') or row.get('snapshot_ts')
-        stamp = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
-        if stamp.tzinfo is None:
-            raise Invalid('Vike 时间缺少时区')
-        at = int(stamp.timestamp())
-        if not -90 <= now - at <= NEW_PAGE_AGE:
-            omitted += 1
-            continue
-        oldest = min(oldest, at)
-        addresses.add(addr)
-    if rows and not addresses:
-        raise Invalid('Vike 名单过期或无有效仓位')
-    return addresses, cursor, oldest, omitted
-
-
-class VikeDenied(Invalid):
-    pass
-
-
-def download_page(client, key, coin, cursor, deadline):
-    params = {'symbol': coin, 'open_only': 'true', 'limit': PAGE_SIZE}
-    if cursor:
-        params['cursor'] = cursor
-    left = deadline - time.monotonic()
-    if left <= 1:
-        raise Invalid('Vike 名单查询超时')
-    try:
-        with client.get(VIKE_URL, params=params, headers={'X-API-KEY': key},
-                        allow_redirects=False, timeout=(min(7, left), min(20, left))) as r:
-            if r.status_code != 200:
-                error = VikeDenied if r.status_code in (401, 403, 429) else Invalid
-                raise error({401: 'Vike 密钥无效', 403: 'Vike 访问被拒绝',
-                               429: 'Vike 限流或额度不足'}.get(
-                                   r.status_code, f'Vike HTTP {r.status_code}'))
-            return decode_page(r.json(), coin, int(time.time()))
-    except requests.RequestException:
-        raise Invalid('Vike 连接失败或响应无效') from None
-    except FORMAT_ERRORS:
-        raise Invalid('Vike 数据格式异常') from None
-
-
-def vike_roster(path, key, deadline):
-    """Refresh each index independently. Discard incomplete downloads.
-
-    Only addresses and rotation metadata are cached. GitHub caches can be
-    readable by forks, so encrypt the address lists, including timestamps.
-    """
-    if not key:
-        raise Invalid('未设置 VIKE_API_KEY')
-    try:
-        from cryptography.fernet import Fernet, InvalidToken
-    except ImportError:
-        raise Invalid('缺少 cryptography 依赖') from None
-    cipher = Fernet(base64.urlsafe_b64encode(
-        hashlib.sha256(b'victory-cycle/positions/v44\0' + key.encode()).digest()))
-    fn = path / 'vike.bin'
-    now = int(time.time())
-    hour = now // 3600
-    cached = {}
-    try:
-        cached = json.loads(cipher.decrypt(fn.read_bytes()))
-        if not isinstance(cached, dict) or cached.get('schema') != 1:
-            cached = {}
-    except (OSError, InvalidToken, ValueError):
-        pass
-    old = {coin: x for coin, x in cached.get('markets', {}).items()
-           if coin in ASSETS and -90 <= now - x['at'] <= INDEX_AGE and x['addresses']}
-    if cached.get('hour') == hour:
-        if not old:
-            raise Invalid(cached.get('warning') or '本小时无有效 Vike 名单')
-        note('Vike 使用本小时缓存，仍逐户重新查询 Hyperliquid。')
-        return old, cached.get('warning', '')
-
-    def store(markets, warning):
-        obj = {'schema': 1, 'hour': hour, 'markets': markets, 'warning': warning}
-        atomic(fn, cipher.encrypt(json.dumps(obj, separators=(',', ':')).encode()))
-
-    calls = 0
-    lock = threading.Lock()
-    stop = threading.Event()
-
-    def fetch_market(coin):
-        nonlocal calls
-        cursor = None
-        cursors, ids = set(), set()
-        oldest, omitted = now, 0
-        with requests.Session() as client:
-            while True:
-                with lock:
-                    if stop.is_set() or calls >= MAX_PAGES:
-                        raise Invalid('Vike 本小时请求已停止')
-                    calls += 1
-                try:
-                    batch, cursor, stamp, stale = download_page(
-                        client, key, coin, cursor, deadline)
-                except Invalid as exc:
-                    if isinstance(exc, VikeDenied):
-                        stop.set()
-                    raise
-                ids.update(batch)
-                oldest = min(oldest, stamp)
-                omitted += stale
-                if not cursor:
-                    break
-                if cursor in cursors:
-                    raise Invalid('Vike 返回重复翻页标记')
-                cursors.add(cursor)
-        if not ids:
-            raise Invalid('Vike 名单为空')
-        return dict(at=oldest, addresses=sorted(ids), omitted=omitted)
-
-    # Independent markets run in parallel, cursors within one market stay serial.
-    # An interrupted BTC download cannot discard a complete xyz index.
-    markets, issues = {}, {}
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        work = {pool.submit(fetch_market, c):c for c in ASSETS}
-        for fut in as_completed(work):
-            coin = work[fut]
-            try:
-                markets[coin] = fut.result()
-            except Invalid as exc:
-                issues[coin] = str(exc)
-                if coin in old and time.time() - old[coin]['at'] <= INDEX_AGE:
-                    markets[coin] = dict(old[coin], reused=True)
-    note(f'本次 Vike 请求 {calls} 次，上限 {MAX_PAGES} 次。')
-    if issues:
-        detail = list(dict.fromkeys(issues.values()))
-        warning = '、'.join(UNITS[c] for c in issues) + ' 名单异常（' + '，'.join(detail) + '）'
-    else:
-        warning = ''
-    store(markets, warning)
-    if not markets:
-        raise Invalid(warning)
-    return markets, warning
-
-
-def choose_candidates(markets, previous):
-    """Rotate independently within each coin. Shared xyz wallets cost one call."""
-    accounts, members, queues, owners = {}, {}, {}, {}
-    cursors = previous.get('cursors', {})
-    for venue, coins in VENUES.items():
-        rings = {}
-        for coin in coins:
-            tags = set()
-            for addr in markets.get(coin, {}).get('addresses', []):
-                tag = public_id(addr)
-                accounts[tag] = addr
-                tags.add(tag)
-            members[coin] = tags
-            ring = sorted(tags)
-            start = bisect_right(ring, cursors.get(coin, ''))
-            rings[coin] = iter(ring[start:] + ring[:start])
-        selected = {}
-        while rings and len(selected) < BATCH[venue]:
-            for coin in WEIGHTS[venue]:
-                if coin not in rings:
-                    continue
-                for tag in rings[coin]:
-                    if tag not in selected:
-                        selected[tag] = coin
-                        break
-                else:
-                    del rings[coin]
-                if len(selected) == BATCH[venue]:
-                    break
-        owners[venue] = selected
-        queues[venue] = (list(selected), None)
-    return accounts, members, queues, owners
-
-
-def vike_report(previous, markets, deadline):
-    accounts, members, queues, owners = choose_candidates(markets, previous)
-    kept = run_queries(accounts, queues, deadline, vike=True)
-    now = time.time()
-    times, assets = [], {}
-    cursors = dict(previous.get('cursors', {}))
-    for venue, (keys, _) in queues.items():
-        valid = {k: kept[venue][k] for k in keys if k in kept[venue]
-                 and -30 <= now - kept[venue][k][0] <= FREE_REPORT_MAX_AGE}
-        times.extend(t for t, _ in valid.values())
-        # Advance only through completed lookups, in selection order.
-        for k in valid:
-            cursors[owners[venue][k]] = k
-        for coin in VENUES[venue]:
-            pool = members[coin]
-            checked = pool.intersection(valid)
-            if not pool:
-                assets[coin] = {'error': 'Vike 候选名单不完整或过期'}
-                continue
-            if not checked:
-                assets[coin] = {'error': '本品种未核实到候选地址'}
-                continue
-            # Each xyz lookup also verifies the other two contracts. Include
-            # newly opened positions, but do not inflate roster coverage.
-            positions = {k: hits[coin] for k, (_, hits) in valid.items()
-                         if hits and coin in hits}
-            assets[coin] = dict(summary(positions.values()),
-                                candidates=len(pool), checked=len(checked),
-                                qualified=sum(valid[k][1] is not None for k in checked),
-                                failed=len(pool.intersection(keys)) - len(checked),
-                                extra=len(positions.keys() - pool),
-                                reused=markets[coin].get('reused', False),
-                                omitted=markets[coin]['omitted'])
-    if not times:
-        raise Invalid('Hyperliquid 全部查询失败，本轮不推送虚假零持仓')
-    return dict(mode='vike', first=int(min(times)), timestamp=int(max(times)),
-                roster_at=min(x['at'] for x in markets.values()), assets=assets,
-                cursors=cursors)
-
-
 def quantity(x,sign=False):
     s=format(abs(number(x)),'f')
     if '.' in s:
@@ -659,101 +616,50 @@ def usd(x):
     return f'{x:+,.2f}' if x else '0.00'
 
 
-def add_lot_sizes(result):
-    # Never assume a particular broker's contract specifications.
-    for coin,m in result['assets'].items():
-        value=os.getenv('VC_'+UNITS[coin]+'_UNITS_PER_LOT','').strip()
-        if not value or 'error' in m:
-            continue
-        try:
-            factor=number(value)
-            if factor<=0:
-                raise Invalid('每手数量必须大于 0')
-        except Invalid:
-            m['lot_error']=True
-            continue
-        m.update(units_per_lot=factor,long_lots=m['long_qty']/factor,
-                 short_lots=m['short_qty']/factor,net_lots=m['net_qty']/factor)
+def lot_config():
+    factors = {coin: Decimal(1) for coin in ASSETS}
+    for coin, unit in UNITS.items():
+        raw = os.getenv('VC_'+unit+'_UNITS_PER_LOT', '').strip()
+        if raw:
+            value = number(raw)
+            if value <= 0:
+                raise Invalid('每手合约数量必须大于零。')
+            factors[coin] = value
+    return factors
 
 
-def render(result):
-    mode=result['mode']
-    lines=['📊 胜利循环｜四品种持仓 V4.4']
-    if mode=='vike':
-        lines += [f"{nz(result['first'])}–{nz(result['timestamp'],'%H:%M')} 新西兰时间",
-                  f"Vike 候选名单（最早 {nz(result['roster_at'])} NZ）· Hyperliquid 逐户核实",
-                  "覆盖率按各品种候选名单计算 · 非全平台"]
-    elif mode=='free':
-        lines += [f"{nz(result['first'])}–{nz(result['timestamp'],'%H:%M')} 新西兰时间",
-                  f"免费滚动样本 · 名单 {result['pool_size']:,} 户 · 非全平台"]
-    else:
-        label='本地回放' if mode=='file' else 'GoldRush 市场快照'
-        lines += [f"{label} · {nz(result['timestamp'])} NZ",'浮盈亏按快照市值和开仓均价计算']
-    if result.get('warning'):
-        lines.append('⚠️ ' + result['warning'])
-    scope='查询时合约账户权益' if mode in ('free','vike') else '快照账户价值'
-    lines+=[scope+' > 100 美元 · 只计未平仓',
-            '数量差 = 多头 − 空头 · 总浮盈亏 = 多头 + 空头']
-    for coin,title in ASSETS.items():
-        m=result['assets'][coin]
-        lines.extend(['',title+' '+coin])
+def render(result, factors=None):
+    if factors is None:
+        factors = lot_config()
+    label = {'fixed': '固定账户', 'file': '本地回放', 'goldrush': '市场快照'}[result['mode']]
+    end = result['timestamp']
+    when = nz(end)
+    if result.get('first') is not None:
+        when = nz(result['first']) + '–' + nz(end, '%H:%M' if nz(result['first'],'%m%d')==nz(end,'%m%d') else '%m-%d %H:%M')
+    lines = ['📊 胜利循环｜四品种持仓 V5.0.1', f'{when} 新西兰时间 · {label}']
+    for coin, title in ASSETS.items():
+        lines.extend(('', title))
+        m = result['assets'][coin]
         if 'error' in m:
-            lines.append('⚠️ '+m['error']+'，本轮跳过')
+            lines.append('⚠️ ' + m['error'])
             continue
-        scope=f"持仓 {m['holders']:,} 户（多 {m['long_count']:,} / 空 {m['short_count']:,}）"
-        if mode=='free':
-            scope+=f" · 查 {m['checked']:,} 户，达标 {m['qualified']:,} 户"
-        if mode=='vike':
-            lines.append(f"候选 {m['candidates']:,} 户 · 已核实 {m['checked']:,} 户"
-                         f"（{m['checked']/m['candidates']:.1%}）· 权益达标 {m['qualified']:,} 户")
-            if m['extra']:
-                scope += f" · 含同市场另查到的 {m['extra']:,} 户"
-            if m.get('reused'):
-                lines.append('⚠️ 名单沿用上次缓存，仓位和权益已重新核实')
-            if m['omitted']:
-                lines.append(f"⚠️ 已剔除时间异常的 {m['omitted']} 条候选记录")
-        lines.append(scope)
-        if m.get('unknown'):
-            lines.append(f"⚠️ 另有 {m['unknown']} 户价值未知，未计入")
-        if m.get('failed'):
-            lines.append(f"⚠️ {m['failed']} 户未核实，已排除")
-        if m.get('lot_error'):
-            lines.append('⚠️ 每手数量配置无效，未折算手数')
-        if not m['holders']:
-            lines.append('已核实范围内数量差 0，总浮盈亏 0.00 美元')
-            continue
-        lines.append(f"数量 · 多 {quantity(m['long_qty'])} / 空 {quantity(m['short_qty'])}")
-        lines.append(f"多空数量差 {quantity(m['net_qty'],True)} {UNITS[coin]}")
-        if 'net_lots' in m:
-            gap=m['net_lots']
-            shown=quantity(round(gap,8),True) if not gap or abs(gap)>=Decimal('0.00000001') else ('+' if gap>0 else '-')+'不足0.00000001'
-            lines.append(f"多空手数差 {shown} 手（每手 {quantity(m['units_per_lot'])} {UNITS[coin]}）")
-        lines.append(f"浮盈亏 · 多 {usd(m['long_pnl_usd'])} / 空 {usd(m['short_pnl_usd'])}")
-        lines.append(f"多空总浮盈亏 {usd(m['total_pnl_usd'])} 美元")
-    lines+=['','数量按原生单位，仅配置合约规格后折算手数。']
-    if mode in ('free','vike'):
-        lines.append('按所在合约市场的账户权益筛选，未合并其他市场和现货。')
+        net = m['net_qty']
+        per_lot = factors.get(coin, Decimal(1))
+        lots = net / per_lot
+        lines.append(f'总手数差 {quantity(lots, True)} 手（{quantity(per_lot)} {UNITS[coin]}/手）')
+        lines.append(f"总浮盈亏 {usd(m['total_pnl_usd'])} 美元")
     return '\n'.join(lines)
 
 
-def load_previous(path,mode):
+def load_previous(path, mode):
     try:
-        d=json.loads((path/'latest.json').read_bytes())
-        if d.get('version')!='PM4' or d.get('mode')!=mode:
-            return {}
-        if type(d.get('timestamp')) is not int:
-            return {}
-        if mode=='vike' and (not isinstance(d.get('cursors'),dict)
-                or not all(isinstance(k,str) for k in d['cursors'].values())):
-            return {}
-        if mode not in ('free','vike') and not d.get('snapshot_id'):
-            return {}
-        for item in d.get('next',{}).values():
-            if not isinstance(item.get('cursor'),str) or not all(isinstance(k,str) for k in item['held']):
-                return {}
-        return d
-    except (OSError,*FORMAT_ERRORS):
-        return {}
+        data = json.loads((path/'latest.json').read_bytes())
+        if (data.get('mode')==mode and data.get('snapshot_id') and
+                type(data.get('timestamp')) is int):
+            return data
+    except (OSError, *FORMAT_ERRORS):
+        pass
+    return {}
 
 
 def save(path,result,report):
@@ -764,8 +670,6 @@ def save(path,result,report):
         tmp=path/f'.{os.getpid()}.{name}.tmp'
         tmp.write_text(content+'\n',encoding='utf-8')
         tmp.replace(path/name)
-    with (path/'history.jsonl').open('a',encoding='utf-8') as fp:
-        fp.write(encode({k:v for k,v in result.items() if k!='next'})+'\n')
 
 
 def notify(report):
@@ -800,70 +704,46 @@ def already_sent(path, slot, source):
         return False
 
 
-def online_scan(path, mode, key, deadline):
-    warning = ''
-    if mode in ('vike', 'auto'):
-        try:
-            markets, warning = vike_roster(
-                path, key, min(deadline, time.monotonic() + DISCOVERY_BUDGET))
-        except Invalid as error:
-            if mode == 'vike':
-                raise
-            warning = f'{error}，本轮回退至公开榜单抽样'
-            note(warning, True)
-        else:
-            if warning:
-                note(warning, True)
-            note('Vike 候选地址数  ' + ' · '.join(
-                f"{UNITS[c]} {len(markets[c]['addresses']):,}" for c in ASSETS if c in markets))
-            result = vike_report(load_previous(path, 'vike'), markets, deadline)
-            result['warning'] = warning
-            return result
-    accounts, board_at = leaderboard()
-    result = free_report(load_previous(path, 'free'), accounts, board_at, deadline)
-    result['warning'] = warning
-    return result
-
-
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    choices = ('auto', 'vike', 'free', 'goldrush')
-    parser.add_argument('--source', choices=choices, default=os.getenv('VC_POSITION_SOURCE', 'auto'))
-    parser.add_argument('--snapshot', type=Path, help='本地完整 JSON 快照，离线回放')
-    parser.add_argument('--no-send', action='store_true', help='不发消息，在线查询仍使用接口额度')
-    parser.add_argument('--scheduled', action='store_true', help='同一半小时内成功发送后自动去重')
-    parser.add_argument('--force', action='store_true', help='本次忽略半小时内的重复检查')
-    parser.add_argument('--output', type=Path)
-    args = parser.parse_args(argv)
-    mode = 'file' if args.snapshot else args.source
-    if mode not in (*choices, 'file'):
-        parser.error('请检查 VC_POSITION_SOURCE')
-    preview = args.no_send or mode == 'file'
-    path = args.output or Path('position_replay' if mode == 'file' else
+    ap = argparse.ArgumentParser(description=__doc__)
+    choices = ('auto','vike','fixed','goldrush')
+    ap.add_argument('--source', choices=choices, default='fixed')
+    ap.add_argument('--snapshot', type=Path)
+    ap.add_argument('--output', type=Path)
+    ap.add_argument('--no-send', action='store_true', help='本地预览，使用独立目录')
+    ap.add_argument('--scheduled', action='store_true', help='按半小时去重')
+    ap.add_argument('--init-if-missing', action='store_true', help='仅首次无状态时允许建池，已有名单不会重置')
+    ap.add_argument('--force', action='store_true', help='立即重查，不更换账户')
+    args = ap.parse_args(argv)
+    mode = 'file' if args.snapshot else 'goldrush' if args.source=='goldrush' else 'fixed'
+    preview = args.no_send or mode=='file'
+    path = args.output or Path('position_replay' if mode=='file' else
                                'position_preview' if preview else 'position_reports')
-    if preview and path.resolve() == Path('position_reports').resolve():
-        parser.error('预览请使用独立目录')
-    key = os.getenv('VIKE_API_KEY', '').strip()
-    source = ('vike' if key else 'free') if mode == 'auto' else mode
-    slot = int(time.time()) // 1800
+    if preview and path.resolve()==Path('position_reports').resolve():
+        ap.error('预览请使用独立目录')
     scheduled = args.scheduled and not preview
-    if scheduled:
-        event = 'GitHub 定时' if os.getenv('GITHUB_EVENT_NAME') == 'schedule' else '手动或外部触发'
-        note(f'持仓监控 V4.4 · {event} · {nz(slot * 1800)} NZ 起的半小时')
-        if not args.force and already_sent(path, slot, source):
-            note('该半小时已经成功推送，重复触发不再查询或发送。需要重查时勾选“立即重查”。')
-            return 0
+    slot = int(time.time())//1800
+    if scheduled and not args.force and already_sent(path, slot, mode):
+        note('该半小时已成功推送，本次不重复。')
+        return 0
     try:
-        if mode in ('file', 'goldrush'):
-            previous = load_previous(path, mode)
-            raw = json.loads(args.snapshot.read_bytes(), parse_float=Decimal) if mode == 'file' else fetch(previous)
-            result = full_report(raw, previous, raw['timestamp'] if mode == 'file' else time.time(), mode)
+        factors = lot_config()
+        if mode=='fixed':
+            result = online_scan(path, os.getenv('VIKE_API_KEY','').strip(),
+                                 args.init_if_missing or not scheduled, time.monotonic()+RUN_BUDGET)
+            if result is None:
+                return 0
         else:
-            result = online_scan(path, mode, key, time.monotonic() + RUN_BUDGET)
-        add_lot_sizes(result)
-        result['version'] = 'PM4'
-        result['retrieved_at'] = datetime.now(timezone.utc).isoformat()
-        report = render(result)
+            previous = load_previous(path, mode)
+            if mode=='file':
+                raw = json.loads(args.snapshot.read_bytes(), parse_float=Decimal)
+                now = raw['timestamp']
+            else:
+                raw, now = fetch(previous), time.time()
+            result = full_report(raw, previous, now, mode)
+        result['version'] = 'PM5'
+        report = render(result, factors)
+        save(path, result, report)
     except Unchanged as error:
         note(str(error))
         return 0
@@ -871,18 +751,14 @@ def main(argv=None):
         note(str(error), True)
         return 1
     except (OSError, *FORMAT_ERRORS):
-        note('数据读取失败，本轮未计算。', True)
+        note('程序无法核实全部字段或读写状态，已停止且未发送。', True)
         return 1
-    save(path, result, report)
     print(report, flush=True)
     if not preview:
         notify(report)
         if scheduled:
-            # Only record delivery after Telegram has acknowledged it.
-            atomic(path / 'sent.json', json.dumps({'slot': slot, 'source': source}).encode())
-            note('Telegram 推送成功。本轮数据来源为 ' +
-                 {'vike': 'Vike 名单和 Hyperliquid 核实', 'free': 'Hyperliquid 公开榜单抽样',
-                  'goldrush': 'GoldRush 快照'}[result['mode']] + '。')
+            atomic(path / 'sent.json', json.dumps({'slot':slot,'source':mode}).encode())
+            note('Telegram 报告已推送。')
     return 0
 
 
