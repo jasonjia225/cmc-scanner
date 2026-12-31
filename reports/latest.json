@@ -2,7 +2,7 @@
   "version": "V6.7.2",
   "min_score": 10,
   "push_min_score": 9,
-  "scan_utc": "2026-12-31T22:01:35.944031Z",
+  "scan_utc": "2026-12-31T22:16:06.451737Z",
   "timezone": "UTC",
   "type": "public_proxy_research_only",
   "cmc_quotes_verified": false,
@@ -25,9 +25,7 @@
         "1d": "2026-12-31T00:00:00Z"
       },
       "last_complete_candle_utc": "2026-12-31T22:00:00Z",
-      "errors": {
-        "quote": "OANDA instrument mismatch or not tradeable"
-      },
+      "errors": {},
       "metrics": {
         "15m": {
           "close": 27244.2,
@@ -77,9 +75,7 @@
       "watch": null,
       "source_attempts": {
         "OANDA NAS100_USD cfd proxy": {
-          "errors": {
-            "quote": "OANDA instrument mismatch or not tradeable"
-          },
+          "errors": {},
           "bars": {
             "15m": 1300,
             "1h": 500,
@@ -88,7 +84,6 @@
           },
           "h4": "native",
           "fresh": [
-            "15m",
             "1h",
             "4h",
             "1d"
@@ -165,14 +160,14 @@
       },
       "h4_method": "native",
       "pattern_sources": {
-        "15m": "OANDA NAS100_USD cfd proxy",
+        "15m": "Hyperliquid xyz:XYZ100",
         "30m": "OANDA NAS100_USD cfd proxy",
         "1h": "OANDA NAS100_USD cfd proxy",
         "4h": "OANDA NAS100_USD cfd proxy",
         "1d": "OANDA NAS100_USD cfd proxy"
       },
       "session_status": {
-        "15m": "可用",
+        "15m": "K线过期、未收盘或休市",
         "1h": "可用",
         "4h": "可用",
         "1d": "可用"
@@ -197,9 +192,7 @@
         "1d": "2026-12-31T00:00:00Z"
       },
       "last_complete_candle_utc": "2026-12-31T22:00:00Z",
-      "errors": {
-        "quote": "OANDA instrument mismatch or not tradeable"
-      },
+      "errors": {},
       "metrics": {
         "15m": {
           "close": 3578.07,
@@ -249,9 +242,7 @@
       "watch": null,
       "source_attempts": {
         "OANDA XAU_USD cfd proxy": {
-          "errors": {
-            "quote": "OANDA instrument mismatch or not tradeable"
-          },
+          "errors": {},
           "bars": {
             "15m": 1300,
             "1h": 500,
@@ -260,7 +251,6 @@
           },
           "h4": "native",
           "fresh": [
-            "15m",
             "1h",
             "4h",
             "1d"
@@ -291,14 +281,14 @@
       },
       "h4_method": "native",
       "pattern_sources": {
-        "15m": "OANDA XAU_USD cfd proxy",
+        "15m": "Hyperliquid xyz:GOLD",
         "30m": "OANDA XAU_USD cfd proxy",
         "1h": "OANDA XAU_USD cfd proxy",
         "4h": "OANDA XAU_USD cfd proxy",
         "1d": "OANDA XAU_USD cfd proxy"
       },
       "session_status": {
-        "15m": "可用",
+        "15m": "K线过期、未收盘或休市",
         "1h": "可用",
         "4h": "可用",
         "1d": "可用"
@@ -323,9 +313,7 @@
         "1d": "2026-12-31T00:00:00Z"
       },
       "last_complete_candle_utc": "2026-12-31T22:00:00Z",
-      "errors": {
-        "quote": "OANDA instrument mismatch or not tradeable"
-      },
+      "errors": {},
       "metrics": {
         "15m": {
           "close": 42.272,
@@ -375,9 +363,7 @@
       "watch": null,
       "source_attempts": {
         "OANDA XAG_USD cfd proxy": {
-          "errors": {
-            "quote": "OANDA instrument mismatch or not tradeable"
-          },
+          "errors": {},
           "bars": {
             "15m": 1300,
             "1h": 500,
@@ -386,7 +372,6 @@
           },
           "h4": "native",
           "fresh": [
-            "15m",
             "1h",
             "4h",
             "1d"
@@ -417,14 +402,14 @@
       },
       "h4_method": "native",
       "pattern_sources": {
-        "15m": "OANDA XAG_USD cfd proxy",
+        "15m": "Hyperliquid xyz:SILVER",
         "30m": "OANDA XAG_USD cfd proxy",
         "1h": "OANDA XAG_USD cfd proxy",
         "4h": "OANDA XAG_USD cfd proxy",
         "1d": "OANDA XAG_USD cfd proxy"
       },
       "session_status": {
-        "15m": "可用",
+        "15m": "K线过期、未收盘或休市",
         "1h": "可用",
         "4h": "可用",
         "1d": "可用"
@@ -443,24 +428,24 @@
         "1d": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-31T22:00:00Z",
+        "15m": "2026-12-31T22:15:00Z",
         "1h": "2026-12-31T22:00:00Z",
         "4h": "2026-12-31T20:00:00Z",
         "1d": "2026-12-31T00:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-31T22:00:00Z",
+      "last_complete_candle_utc": "2026-12-31T22:15:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 49351.3,
-          "ema20": 49352.13231861839,
-          "ema50": 49755.36295758095,
-          "rsi14": 44.421660890916016,
-          "atr14": 181.6922648378424,
-          "support20": 48800.0,
+          "close": 49533.17,
+          "ema20": 49369.374002559496,
+          "ema50": 49746.64950826405,
+          "rsi14": 53.02967491907208,
+          "atr14": 185.7292459208536,
+          "support20": 48950.03,
           "resistance20": 49408.46,
           "bars": 1193,
-          "adx14": 39.31114375415355
+          "adx14": 36.52336588714224
         },
         "1h": {
           "close": 49351.3,
@@ -550,24 +535,24 @@
         "1d": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-31T22:00:00Z",
+        "15m": "2026-12-31T22:15:00Z",
         "1h": "2026-12-31T22:00:00Z",
         "4h": "2026-12-31T20:00:00Z",
         "1d": "2026-12-31T00:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-31T22:00:00Z",
+      "last_complete_candle_utc": "2026-12-31T22:15:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 1594.16,
-          "ema20": 1591.2024529889625,
-          "ema50": 1602.8957496109526,
-          "rsi14": 49.73105913165741,
-          "atr14": 6.4160378471439365,
+          "close": 1602.37,
+          "ema20": 1592.2660288947754,
+          "ema50": 1602.8751319791506,
+          "rsi14": 58.15504037188453,
+          "atr14": 6.719178000919375,
           "support20": 1575.0,
-          "resistance20": 1597.23,
+          "resistance20": 1597.93,
           "bars": 1193,
-          "adx14": 34.07693943284406
+          "adx14": 32.857984299220774
         },
         "1h": {
           "close": 1594.16,
@@ -951,9 +936,7 @@
         "1d": "2026-12-31T00:00:00Z"
       },
       "last_complete_candle_utc": "2026-12-31T22:00:00Z",
-      "errors": {
-        "quote": "OANDA instrument mismatch or not tradeable"
-      },
+      "errors": {},
       "metrics": {
         "15m": {
           "close": 80.873,
@@ -1003,9 +986,7 @@
       "watch": null,
       "source_attempts": {
         "OANDA WTICO_USD cfd proxy": {
-          "errors": {
-            "quote": "OANDA instrument mismatch or not tradeable"
-          },
+          "errors": {},
           "bars": {
             "15m": 1300,
             "1h": 500,
@@ -1014,7 +995,6 @@
           },
           "h4": "native",
           "fresh": [
-            "15m",
             "1h",
             "4h",
             "1d"
@@ -1024,7 +1004,7 @@
         "Yahoo Finance NYMEX WTI futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1968,
+            "15m": 1971,
             "1h": 2921,
             "1d": 128,
             "4h": 634
@@ -1045,14 +1025,14 @@
       },
       "h4_method": "native",
       "pattern_sources": {
-        "15m": "OANDA WTICO_USD cfd proxy",
+        "15m": "Hyperliquid xyz:CL",
         "30m": "OANDA WTICO_USD cfd proxy",
         "1h": "OANDA WTICO_USD cfd proxy",
         "4h": "OANDA WTICO_USD cfd proxy",
         "1d": "OANDA WTICO_USD cfd proxy"
       },
       "session_status": {
-        "15m": "可用",
+        "15m": "K线过期、未收盘或休市",
         "1h": "可用",
         "4h": "可用",
         "1d": "可用"
@@ -1075,7 +1055,7 @@
     "US NDAQ 100 - Cash|OANDA NAS100_USD cfd proxy": {
       "direction": null,
       "frames": {
-        "15m": "Flat",
+        "15m": null,
         "1h": "Sell",
         "4h": "Flat",
         "1d": "Flat"
@@ -1091,7 +1071,7 @@
     "Gold - Cash|OANDA XAU_USD cfd proxy": {
       "direction": null,
       "frames": {
-        "15m": "Buy",
+        "15m": null,
         "1h": "Buy",
         "4h": "Flat",
         "1d": "Sell"
@@ -1107,7 +1087,7 @@
     "Silver - Cash|OANDA XAG_USD cfd proxy": {
       "direction": null,
       "frames": {
-        "15m": "Flat",
+        "15m": null,
         "1h": "Buy",
         "4h": "Flat",
         "1d": "Sell"
@@ -1123,7 +1103,7 @@
     "Bitcoin (USD)|Coinbase BTC-USD spot": {
       "direction": null,
       "frames": {
-        "15m": "Sell",
+        "15m": "Flat",
         "1h": "Flat",
         "4h": "Flat",
         "1d": "Flat"
@@ -1187,7 +1167,7 @@
     "Crude Oil West Texas - Cash|OANDA WTICO_USD cfd proxy": {
       "direction": null,
       "frames": {
-        "15m": "Flat",
+        "15m": null,
         "1h": "Buy",
         "4h": "Flat",
         "1d": "Sell"
@@ -1226,7 +1206,7 @@
       "Gold - Cash|OANDA XAU_USD cfd proxy": {
         "direction": null,
         "frames": {
-          "15m": "Buy",
+          "15m": null,
           "1h": "Buy",
           "4h": "Flat",
           "1d": "Sell"
@@ -1242,7 +1222,7 @@
       "Silver - Cash|OANDA XAG_USD cfd proxy": {
         "direction": null,
         "frames": {
-          "15m": "Flat",
+          "15m": null,
           "1h": "Buy",
           "4h": "Flat",
           "1d": "Sell"
@@ -1258,7 +1238,7 @@
       "Bitcoin (USD)|Coinbase BTC-USD spot": {
         "direction": null,
         "frames": {
-          "15m": "Sell",
+          "15m": "Flat",
           "1h": "Flat",
           "4h": "Flat",
           "1d": "Flat"
@@ -1322,7 +1302,7 @@
       "Crude Oil West Texas - Cash|OANDA WTICO_USD cfd proxy": {
         "direction": null,
         "frames": {
-          "15m": "Flat",
+          "15m": null,
           "1h": "Buy",
           "4h": "Flat",
           "1d": "Sell"
@@ -1338,7 +1318,7 @@
       "US NDAQ 100 - Cash|OANDA NAS100_USD cfd proxy": {
         "direction": null,
         "frames": {
-          "15m": "Flat",
+          "15m": null,
           "1h": "Sell",
           "4h": "Flat",
           "1d": "Flat"
@@ -1403,13 +1383,17 @@
     "totals": {},
     "watching": {},
     "issue_keys": [
+      "Crude Oil West Texas - Cash 15m",
       "Crude Oil West Texas - Cash 报价未核实",
       "Germany 40 - Cash 15m,1h,4h",
       "Germany 40 - Cash 报价未核实",
+      "Gold - Cash 15m",
       "Gold - Cash 报价未核实",
       "Hong Kong 50 - Cash 15m,1h,4h",
       "Hong Kong 50 - Cash 报价未核实",
+      "Silver - Cash 15m",
       "Silver - Cash 报价未核实",
+      "US NDAQ 100 - Cash 15m",
       "US NDAQ 100 - Cash 报价未核实"
     ],
     "started_utc": "2026-12-30T15:31:05.577993Z",
@@ -1524,27 +1508,27 @@
       }
     },
     "pair_last_close": {
-      "US NDAQ 100 - Cash|15m": "2026-12-31T22:00:00Z",
+      "US NDAQ 100 - Cash|15m": "2026-12-31T22:15:00Z",
       "US NDAQ 100 - Cash|30m": "2026-12-31T22:00:00Z",
       "US NDAQ 100 - Cash|1h": "2026-12-31T22:00:00Z",
       "US NDAQ 100 - Cash|4h": "2026-12-31T20:00:00Z",
       "US NDAQ 100 - Cash|1d": "2026-12-31T05:00:00Z",
-      "Gold - Cash|15m": "2026-12-31T22:00:00Z",
+      "Gold - Cash|15m": "2026-12-31T22:15:00Z",
       "Gold - Cash|30m": "2026-12-31T22:00:00Z",
       "Gold - Cash|1h": "2026-12-31T22:00:00Z",
       "Gold - Cash|4h": "2026-12-31T20:00:00Z",
       "Gold - Cash|1d": "2026-12-31T00:00:00Z",
-      "Silver - Cash|15m": "2026-12-31T22:00:00Z",
+      "Silver - Cash|15m": "2026-12-31T22:15:00Z",
       "Silver - Cash|30m": "2026-12-31T22:00:00Z",
       "Silver - Cash|1h": "2026-12-31T22:00:00Z",
       "Silver - Cash|4h": "2026-12-31T20:00:00Z",
       "Silver - Cash|1d": "2026-12-31T00:00:00Z",
-      "Bitcoin (USD)|15m": "2026-12-31T22:00:00Z",
+      "Bitcoin (USD)|15m": "2026-12-31T22:15:00Z",
       "Bitcoin (USD)|30m": "2026-12-31T22:00:00Z",
       "Bitcoin (USD)|1h": "2026-12-31T22:00:00Z",
       "Bitcoin (USD)|4h": "2026-12-31T20:00:00Z",
       "Bitcoin (USD)|1d": "2026-12-31T00:00:00Z",
-      "Ethereum (USD)|15m": "2026-12-31T22:00:00Z",
+      "Ethereum (USD)|15m": "2026-12-31T22:15:00Z",
       "Ethereum (USD)|30m": "2026-12-31T22:00:00Z",
       "Ethereum (USD)|1h": "2026-12-31T22:00:00Z",
       "Ethereum (USD)|4h": "2026-12-31T20:00:00Z",
@@ -1559,7 +1543,7 @@
       "Hong Kong 50 - Cash|1h": "2026-12-31T04:00:00Z",
       "Hong Kong 50 - Cash|4h": "2026-12-31T04:00:00Z",
       "Hong Kong 50 - Cash|1d": "2026-12-31T00:00:00Z",
-      "Crude Oil West Texas - Cash|15m": "2026-12-31T22:00:00Z",
+      "Crude Oil West Texas - Cash|15m": "2026-12-31T22:15:00Z",
       "Crude Oil West Texas - Cash|30m": "2026-12-31T22:00:00Z",
       "Crude Oil West Texas - Cash|1h": "2026-12-31T22:00:00Z",
       "Crude Oil West Texas - Cash|4h": "2026-12-31T20:00:00Z",
@@ -1665,13 +1649,17 @@
     }
   },
   "issues": [
+    "US NDAQ 100 - Cash 15m",
     "US NDAQ 100 - Cash 报价未核实",
+    "Gold - Cash 15m",
     "Gold - Cash 报价未核实",
+    "Silver - Cash 15m",
     "Silver - Cash 报价未核实",
     "Germany 40 - Cash 15m,1h,4h",
     "Germany 40 - Cash 报价未核实",
     "Hong Kong 50 - Cash 15m,1h,4h",
     "Hong Kong 50 - Cash 报价未核实",
+    "Crude Oil West Texas - Cash 15m",
     "Crude Oil West Texas - Cash 报价未核实"
   ],
   "paper_changes": [],
@@ -1684,19 +1672,19 @@
     "Bitcoin (USD)": {
       "source": "Coinbase BTC-USD spot",
       "timeframe": "15m",
-      "ma200": 49358.7528,
-      "price": 49363.77,
-      "quote_utc": "2026-12-31T22:01:20.506683188+00:00",
-      "pct": 0.0101647625,
+      "ma200": 49367.13795,
+      "price": 49553.63,
+      "quote_utc": "2026-12-31T22:15:55.147990850+00:00",
+      "pct": 0.3777655699,
       "buy_delta": 0
     },
     "Ethereum (USD)": {
       "source": "Coinbase ETH-USD spot",
       "timeframe": "15m",
-      "ma200": 1588.61925,
-      "price": 1595.3,
-      "quote_utc": "2026-12-31T22:01:23.698656157+00:00",
-      "pct": 0.4205381497,
+      "ma200": 1588.97285,
+      "price": 1603.96,
+      "quote_utc": "2026-12-31T22:15:59.698172958+00:00",
+      "pct": 0.9431973617,
       "buy_delta": 0
     },
     "Germany 40 - Cash": null,
@@ -1766,30 +1754,30 @@
       "source": "OANDA NAS100_USD cfd proxy",
       "verified": false,
       "quote_utc": null,
-      "complete": true
+      "complete": false
     },
     "Gold - Cash": {
       "source": "OANDA XAU_USD cfd proxy",
       "verified": false,
       "quote_utc": null,
-      "complete": true
+      "complete": false
     },
     "Silver - Cash": {
       "source": "OANDA XAG_USD cfd proxy",
       "verified": false,
       "quote_utc": null,
-      "complete": true
+      "complete": false
     },
     "Bitcoin (USD)": {
       "source": "Coinbase BTC-USD spot",
       "verified": true,
-      "quote_utc": "2026-12-31T22:01:20.506683188+00:00",
+      "quote_utc": "2026-12-31T22:15:55.147990850+00:00",
       "complete": true
     },
     "Ethereum (USD)": {
       "source": "Coinbase ETH-USD spot",
       "verified": true,
-      "quote_utc": "2026-12-31T22:01:23.698656157+00:00",
+      "quote_utc": "2026-12-31T22:15:59.698172958+00:00",
       "complete": true
     },
     "Germany 40 - Cash": {
@@ -1808,7 +1796,7 @@
       "source": "OANDA WTICO_USD cfd proxy",
       "verified": false,
       "quote_utc": null,
-      "complete": true
+      "complete": false
     }
   },
   "ma10_checks": {
