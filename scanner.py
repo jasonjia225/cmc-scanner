@@ -1,4 +1,4 @@
-"""胜利循环 V6.5.0. Public proxies only. No orders or account positions.
+"""胜利循环 V6.6.0. Public proxies only. No orders or account positions.
 
 python scanner.py             -> reports/latest.json and reports/latest.md
 python scanner.py --help      -> historical replay options
@@ -46,7 +46,7 @@ INDEX_ETFS={'Germany 40 - Cash':['EXS1.DE'], 'US NDAQ 100 - Cash':['QQQ'], 'Hong
 def volume_allowed(name,d):
     return name != 'NZD/USD' and (name not in INDEX_FUTURES or (d.attrs.get('futures',False) or d.attrs.get('etf',False)))
 
-VERSION = "V6.5.0"
+VERSION = "V6.6.0"
 TF = {'15m': 900, '1h': 3600, '1d': 86400}
 SECONDS = {'15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
 PUSH_MIN_SCORE = 9  # Inclusive final score for the scheduled report.
@@ -95,6 +95,13 @@ def adjacent(name, tf, before, after, frame):
         return True
     if delta <= 0:
         return False
+    if tf=='1d' and frame.attrs.get('daily_sessions'):
+        zone=frame.attrs['daily_sessions']
+        a,b=((x+pd.Timedelta(days=1,minutes=-1)).tz_convert(zone).date() for x in (before,after))
+        following=a+timedelta(days=1)
+        while following.weekday()>=5:
+            following+=timedelta(days=1)
+        return following==b
     if name in US_STOCKS and not frame.attrs.get('futures'):
         a, b = (x.tz_convert('America/New_York') for x in (before,after))
         day = a.date()+timedelta(days=1)
@@ -137,6 +144,44 @@ def clean(df,seconds,now=None):
         df['volume']=pd.to_numeric(df.volume,errors='coerce').astype(float)
     return df[df.index+pd.Timedelta(seconds=seconds)<=cutoff]
 
+def completed_yahoo(df,interval,meta,now=None):
+    """Reject trailing quote rows and bars incomplete at the source's last tick."""
+    now=utc(now)
+    tick=meta.get('regularMarketTime')
+    tick=pd.Timestamp(tick,unit='s',tz='UTC') if type(tick) is int and tick>0 else None
+    if interval!='1d':
+        df=df[(df.index.second==0)&(df.index.minute%15==0)]
+        # A wall clock ahead of a delayed feed cannot close its partial bar.
+        cutoff=min(now,tick) if tick is not None else now
+        return clean(df,TF[interval],cutoff)
+
+    # Daily chart dates sometimes carry the opening time and sometimes the
+    # vendor's nominal date. Use its own exchange-local closing boundary.
+    if tick is not None and len(df)>=2 and df.index[-1]==tick:
+        df=df.iloc[:-1]
+    reg=meta.get('currentTradingPeriod',{}).get('regular',{})
+    zone=meta.get('exchangeTimezoneName')
+    if zone and reg.get('start') and reg.get('end'):
+        try:
+            start,end=(pd.Timestamp(reg[k],unit='s',tz='UTC').tz_convert(zone)
+                       for k in ('start','end'))
+            if start.date()==end.date() and end>start:
+                # Normalise back to our convention (index + 1d = bar close).
+                minutes=end.hour*60+end.minute
+                if minutes==1439:
+                    minutes=1440
+                local=df.index.tz_convert(zone).tz_localize(None).normalize()
+                closes=(local+pd.Timedelta(minutes=minutes)).tz_localize(zone).tz_convert('UTC')
+                df=df.copy()
+                df.index=closes-pd.Timedelta(days=1)
+                df.attrs['daily_sessions']=zone
+                if tick is not None and start<=tick<end:
+                    now=min(now,tick)
+        except (KeyError,TypeError,ValueError,OverflowError):
+            pass
+    return clean(df,86400,now)
+
+
 def yahoo(symbol,interval,range_):
     errors=[]
     for host in ['query1.finance.yahoo.com','query2.finance.yahoo.com']:
@@ -147,7 +192,7 @@ def yahoo(symbol,interval,range_):
             result=obj['chart']['result'][0]
             ts=result['timestamp']; q=result['indicators']['quote'][0]
             df=pd.DataFrame({**{k:q[k] for k in ['open','high','low','close']},'volume':q.get('volume',[None]*len(ts))},index=pd.to_datetime(ts,unit='s',utc=True))
-            return clean(df,TF[interval]),None
+            return completed_yahoo(df,interval,result.get('meta',{})),None
         except (ValueError,TypeError,KeyError,IndexError) as e: errors.append(f'{host}: malformed response {e}')
     return None,'; '.join(errors)
 
@@ -510,13 +555,15 @@ def block_event(name,now,book):
 
 
 def news_alerts(book,state,now):
-    """One early notice per currency/release instant, then every NZ-date report."""
+    """One early notice per currency/release instant, then each event-day report through the inclusive window."""
     now=utc(now)
     day=now.tz_convert(NEWS_ZONE).date()
     seen=state.get('news_seen',{})
     seen={k:t for k,t in seen.items() if utc(t)>now-pd.Timedelta(days=8)}
     rows=[]
     for x in windows(book):
+        if now>x['stop']:
+            continue
         when,cc=x['time'],x['cc']
         if cc not in ('USD','EUR','HKD','CNY'):
             continue
@@ -527,7 +574,7 @@ def news_alerts(book,state,now):
         if active:
             stage='暂停新入场'
         elif same_day:
-            stage='今日预警' if now<when else '今日已过保护时段'
+            stage='今日预警'
         elif prior and key not in seen:
             stage='提前预警' if when-now>=pd.Timedelta(hours=24) else '补发预警'
         else:
@@ -1306,58 +1353,93 @@ def adjust_ma200(w,snapshot):
 
 
 def ma10_direction(state,name,src,bars,q,now):
-    """An intraday cross lasts to the next crossing or the next source day.
+    """A confirmed crossing on session D1 restricts D2, then optionally D3.
 
-    Today's SMA10 includes the live price and nine completed daily closes.
-    Price is above that average exactly when it exceeds the previous nine's mean.
-    Replay any missed completed intraday closes, then the latest valid quote.
+    Only a completed daily bar can advance the clock. A D2 recross cancels
+    the restriction for D3, never starts the opposite one. D3 is consumed.
     """
-    days=state.setdefault('ma10_days',{})
-    rec=days.get(name)
-    if rec and now.timestamp()>=rec['until']:
-        days.pop(name)
+    now=utc(now)
+    records=state.setdefault('ma10_days',{})
+    rec=records.get(name)
+    if rec and rec.get('rule')!='close-confirmed-2':
         rec=None
+        records.pop(name,None)
+    def valid_direction():
+        return rec.get('direction') if rec and rec['start']<=now.timestamp()<rec['until'] else None
+
     d=bars.get('1d')
-    if d is None or len(d)<10 or not fresh_bar(d,'1d',now):
-        return rec.get('direction') if rec else None
-    start=int(d.index[-1].timestamp())+SECONDS['1d']
-    if not rec or rec['start']!=start or rec['source']!=src:
-        closes=d.close.iloc[-10:].to_numpy(dtype=float)
-        if not np.isfinite(closes).all() or not (closes>0).all():
-            return rec.get('direction') if rec else None
-        last=float(closes[-1])
-        yesterday=math.fsum(closes)/10
-        rec=dict(start=start,until=start+SECONDS['1d'],source=src,prev_close=last,
-                 prev_ma10=yesterday,base9=math.fsum(closes[-9:])/9,
-                 side=1 if last>yesterday else -1 if last<yesterday else 0,
-                 direction=None,checked=start-1)
-        days[name]=rec
-
-    def sample(stamp,px):
-        if stamp<rec['checked'] or stamp<start or not math.isfinite(px) or px<=0:
-            return
-        rec['checked']=stamp
-        rec['ma10']=(rec['base9']*9+px)/10
-        if math.isclose(px,rec['base9'],rel_tol=1e-12):
-            return  # Touching the line alone never flips the restriction.
-        side=1 if px>rec['base9'] else -1
-        if rec['side']!=side:
-            rec.update(direction='Buy' if side==1 else 'Sell',crossed=stamp)
-        rec['side']=side
-
-    short=bars.get('15m')
-    if short is not None and not short.empty:
-        # Only the current daily session. Never include an unfinished candle.
-        ns=short.index.as_unit('ns').asi8
-        left=ns.searchsorted(int((max(rec['checked'],start)-900)*1e9),side='right')
-        right=ns.searchsorted(now.value-900_000_000_000,side='right')
-        if left<right:
-            values=short.close.to_numpy()
-            for k in range(left,right):
-                sample(int(ns[k]//1_000_000_000)+900,float(values[k]))
-    if quote_ok(q,now):
-        sample(utc(q['utc']).timestamp(),float(q['price']))
-    return rec['direction']
+    if d is None or len(d)<10:
+        return valid_direction()
+    # A secondary proxy without a daily bar inherits the symbol's confirmed lock.
+    day=pd.Timedelta(days=1)
+    end=d.index.searchsorted(now-day,side='right')
+    if end<10:
+        return valid_direction()
+    latest=int((d.index[end-1]+day).timestamp())
+    if rec and latest<rec['start']:
+        return valid_direction()
+    if rec and rec['source']==src and rec['start']==latest:
+        return valid_direction()
+    begin=9
+    phase=0
+    direction=None
+    crossing=None
+    if rec and rec['source']==src:
+        where=d.index.searchsorted(utc(pd.Timestamp(rec['start'],unit='s',tz='UTC'))-day)
+        if where<end and int((d.index[where]+day).timestamp())==rec['start']:
+            begin=max(begin,where+1)
+            phase,direction,crossing=rec['phase'],rec['direction'],rec.get('crossing')
+    close=d.close.to_numpy(dtype=float)
+    high=d.high.to_numpy(dtype=float)
+    low=d.low.to_numpy(dtype=float)
+    for i in range(begin,end):
+        stamp=d.index[i]+day
+        if (not adjacent(name,'1d',d.index[i-1],d.index[i],d) and
+                (name.startswith(('Bitcoin','Ethereum')) or d.index[i]-d.index[i-1]>pd.Timedelta(days=5))):
+            # No confirmation across missing sessions. A fresh D1 may start now.
+            direction,phase,crossing=None,0,None
+        price=float(close[i])
+        ma=math.fsum(close[i-9:i+1])/10
+        # Price p crosses its live (sum9+p)/10 precisely at sum9/9.
+        crossing_price=math.fsum(close[i-9:i])/9
+        if not all(math.isfinite(x) and x>0 for x in (ma,price,high[i],low[i])):
+            direction,phase,crossing=None,0,None
+            continue
+        eps=max(1.,ma)*1e-12
+        above=price>ma+eps
+        below=price<ma-eps
+        if phase==2:
+            reclaimed=(direction=='Sell' and above) or (direction=='Buy' and below)
+            if reclaimed:
+                direction,phase,crossing=None,0,None
+            else:
+                phase=3
+        elif phase==3:
+            direction,phase,crossing=None,0,None
+        elif (high[i]>crossing_price+eps and below) or (low[i]<crossing_price-eps and above):
+            # Touching the line or gapping entirely across it is insufficient.
+            direction='Sell' if below else 'Buy'
+            phase=2
+            crossing=iso(stamp)
+    # The next trading session can be separated by a weekend. No intraday
+    # price, moving intraday MA, or weekend date starts a new phase.
+    until=d.index[end-1]+day
+    if d.attrs.get('daily_sessions'):
+        zone=d.attrs['daily_sessions']
+        until=until.tz_convert(zone).tz_localize(None)+day
+        while (until-pd.Timedelta(minutes=1)).weekday()>=5:
+            until+=day
+        until=until.tz_localize(zone).tz_convert('UTC')
+    else:
+        if not name.startswith(('Bitcoin','Ethereum')):
+            while until.weekday()>=5:
+                until+=day
+        until+=day
+    rec=dict(rule='close-confirmed-2',source=src,start=latest,until=int(until.timestamp()),
+             phase=phase,direction=direction,crossing=crossing,
+             ma10=ma if math.isfinite(ma) else None,close=price if math.isfinite(price) else None)
+    records[name]=rec
+    return valid_direction()
 
 
 def new_state(previous=None):
@@ -1864,13 +1946,170 @@ def statistics(groups):
     return dict(overall=summary(totals),by_asset_source_tf_mode_score=detail)
 
 
+# Pattern notifications are independent of entry scores, locks and news pauses.
+PAIR_FRAMES={'15m':900,'30m':1800,'1h':3600,'4h':14400,'1d':86400}
+PAIR_LABELS={'15m':'15分钟','30m':'30分钟','1h':'60分钟','4h':'4小时','1d':'日线'}
+PAIR_TOLERANCE=0.15
+PAIR_MIN_BODY=0.50
+
+
+def half_hours(d):
+    """Half-hour buckets require two exact, completed quarter-hours."""
+    if d is None or len(d)<2:
+        return None
+    data=d.iloc[-16:]
+    rows=[]
+    for i in range(len(data)-1):
+        t=data.index[i]
+        if t!=t.floor('30min') or data.index[i+1]!=t+pd.Timedelta(minutes=15):
+            continue
+        a,b=data.iloc[i],data.iloc[i+1]
+        rows.append((t,a.open,max(a.high,b.high),min(a.low,b.low),b.close))
+    if not rows:
+        return None
+    result=pd.DataFrame(rows,columns=['time','open','high','low','close']).set_index('time')
+    result.attrs.update(d.attrs)
+    return result
+
+
+def mirror_pair(a,b):
+    """Prices must retrace the body; similar length alone is insufficient."""
+    o,h,l,c=(float(a[k]) for k in ('open','high','low','close'))
+    x,u,v,y=(float(b[k]) for k in ('open','high','low','close'))
+    if not all(math.isfinite(p) and p>0 for p in (o,h,l,c,x,u,v,y)):
+        return None
+    if not (l<=min(o,c)<max(o,c)<=h and v<=min(x,y)<max(x,y)<=u):
+        return None
+    if (c-o)*(y-x)>=0:
+        return None
+    r1,r2=h-l,u-v
+    b1,b2=abs(c-o),abs(y-x)
+    if min(b1/r1,b2/r2)+1e-10<PAIR_MIN_BODY:
+        return None
+    err=max(abs(b1-b2)/max(b1,b2), abs(r1-r2)/max(r1,r2),
+            abs(o-y)/max(b1,b2),abs(c-x)/max(b1,b2),
+            abs(h-u)/max(r1,r2),abs(l-v)/max(r1,r2))
+    if err>PAIR_TOLERANCE+1e-10:
+        return None
+    return '先阴后阳' if c<o else '先阳后阴'
+
+
+PAIR_PROXIES={'Gold - Cash':'xyz:GOLD','Silver - Cash':'xyz:SILVER',
+              'US NDAQ 100 - Cash':'xyz:XYZ100','Crude Oil West Texas - Cash':'xyz:CL'}
+
+
+def hl_pattern_feed(coin,now):
+    """Read-only fallback. Never use these contracts to score or manage a plan."""
+    end=int(now.timestamp()*1000)
+    req={'coin':coin,'interval':'15m','startTime':end-52*900000,'endTime':end}
+    try:
+        with requests.post('https://api.hyperliquid.xyz/info',
+                json={'type':'candleSnapshot','req':req},timeout=(4,7),allow_redirects=False) as r:
+            if r.status_code!=200:
+                return {}
+            rows=r.json()
+        data=[]
+        for row in rows:
+            t=row['t']
+            if (row['s']!=coin or row['i']!='15m' or type(t) is not int or t%900000 or
+                    row['T']!=t+899999 or row['T']>=end or int(row['n'])<1):
+                continue
+            data.append([t,*(float(row[k]) for k in ('o','h','l','c','v'))])
+        if len(data)<2:
+            return {}
+        df=pd.DataFrame(data,columns=['time','open','high','low','close','volume'])
+        df.index=pd.to_datetime(df.pop('time'),unit='ms',utc=True)
+        if df.index.has_duplicates:
+            return {}
+        base=clean(df,900,now)
+        if not fresh_bar(base,'15m',now):
+            return {}
+        frames={'15m':base,'30m':half_hours(base)}
+        for tf in ('1h','4h'):
+            frames[tf]=aggregate_replay(base,900,tf)
+        for d in frames.values():
+            if d is not None:
+                d.attrs['proxy_source']='Hyperliquid '+coin
+        return frames
+    except (requests.RequestException,ValueError,KeyError,TypeError,AttributeError,OverflowError):
+        return {}
+
+
+def pair_inputs(name,bars,item,now):
+    # Select a whole frame. Never take the first candle from a different quote feed.
+    frames=dict(bars)
+    frames['30m']=half_hours(frames.get('15m'))
+    def fresh(tf,d):
+        step=pd.Timedelta(seconds=PAIR_FRAMES[tf])
+        return (d is not None and len(d)>=2 and step<=now-d.index[-1]<2*step
+                and (d.index[-1]-d.index[-2]==step or
+                     (tf in ('4h','1d') and adjacent(name,tf,d.index[-2],d.index[-1],d))))
+    missing=[tf for tf in PAIR_FRAMES if tf!='1d' and not fresh(tf,frames.get(tf))]
+    if missing and name in PAIR_PROXIES and os.getenv('VC_PAIR_PROXY','1')!='0':
+        backup=hl_pattern_feed(PAIR_PROXIES[name],now)
+        for tf in missing:
+            if fresh(tf,backup.get(tf)):
+                frames[tf]=backup[tf]
+    item['pattern_sources']={tf:(d.attrs.get('proxy_source') or item.get('timeframe_sources',{}).get(
+                '15m' if tf=='30m' else tf,'primary')) if fresh(tf,d) else None
+                for tf in PAIR_FRAMES for d in [frames.get(tf)]}
+    return frames
+
+
+def pair_alerts(name,bars,state,now):
+    """Read only closed pairs. Never join across missing intraday candles."""
+    now=utc(now)
+    seen=state.setdefault('pair_last_close',{})
+    frames=dict(bars)
+    if frames.get('30m') is None:
+        frames['30m']=half_hours(bars.get('15m'))
+    found=[]
+    for tf,seconds in PAIR_FRAMES.items():
+        d=frames.get(tf)
+        if d is None or len(d)<2:
+            continue
+        step=pd.Timedelta(seconds=seconds)
+        n=d.index.searchsorted(now-step,side='right')
+        if n<2:
+            continue
+        key=name+'|'+tf
+        last=seen.get(key)
+        newest=d.index[n-1]+step
+        if last and utc(last)>=newest:
+            continue
+        # New installs don't replay old history. A delayed run can catch up
+        # missed closes for up to one hour, without spamming stale signals.
+        lower=max(utc(last) if last else newest-step,now-pd.Timedelta(hours=1))
+        for i in range(max(1,n-5),n):
+            t=d.index[i]
+            end=t+step
+            if end<=lower:
+                continue
+            if t-d.index[i-1]!=step and not (tf in ('1d','4h') and
+                    adjacent(name,tf,d.index[i-1],t,d)):
+                continue
+            order=mirror_pair(d.iloc[i-1],d.iloc[i])
+            if order:
+                feed=d.attrs.get('proxy_source','')
+                label=' · '+feed+' 代理' if feed.startswith('Hyperliquid ') else ''
+                found.append(dict(name=name,timeframe=tf,order=order,close_utc=iso(end),
+                    source=d.attrs.get('proxy_source',''),
+                    text=f"🔄 {ASSET_LABELS.get(name,name)} {PAIR_LABELS[tf]} 出现反转组合 · {order} · {nz(end)} NZ{label}"))
+        seen[key]=iso(newest)
+    return found
+
+
+def pair_text(alerts):
+    return ('\n'.join(x['text'] for x in alerts)+'\n仅提示形态，方向仍需确认。') if alerts else ''
+
+
 def empty_output(now,state):
     return dict(version=VERSION,min_score=MIN_SCORE,push_min_score=PUSH_MIN_SCORE,
                 scan_utc=iso(now),timezone='UTC',type='public_proxy_research_only',
                 cmc_quotes_verified=False,high_quality_signals=[],assets=[],risk_context={},
                 watch_candidates=[],research_setups=[],position_alerts=[],double_alerts=[],conflicts=[],
                 active_boll={},ended_boll=[],boll_alerts=[],changes=[],contexts={},
-                notification_state=state,issues=[],paper_changes=[],ma200_15m={},ma10_locks={})
+                notification_state=state,issues=[],paper_changes=[],ma200_15m={},ma10_locks={},reversal_alerts=[])
 
 
 def record_closed(state,p):
@@ -2056,7 +2295,7 @@ def finalize(out):
     state=out['notification_state']
     stamp=utc(out['scan_utc']).timestamp()
     out['ma10_locks']={name:rec['direction'] for name,rec in state.get('ma10_days',{}).items()
-                       if rec.get('direction') and rec['start']<=stamp<rec['until']}
+                       if rec.get('rule')=='close-confirmed-2' and rec.get('direction') and rec['start']<=stamp<rec['until']}
     state['active_boll']=out['active_boll']
     state['issue_keys']=sorted(set(out['issues']))
     out['statistics']=statistics(state['totals'])
@@ -2184,6 +2423,9 @@ def scan(previous=None):
         except Exception as exc:
             item=dict(name=name,timeframes={},timeframe_sources={},metrics={},errors={'fetch':type(exc).__name__})
             bars={}
+        pattern_time=utc()
+        inputs=pair_inputs(name,bars,item,pattern_time)
+        out['reversal_alerts'].extend(pair_alerts(name,inputs,state,pattern_time))
         bars={t:prepare(d) for t,d in bars.items()}
         groups={}
         for t,d in bars.items():
@@ -2210,6 +2452,10 @@ def scan(previous=None):
     finished=utc()
     out['scan_utc']=iso(finished)
     out['news_alerts']=news_alerts(out['calendar'],state,finished)
+    # An event may expire while the other instruments are downloading.
+    out['blocks']=[b for b in out.get('blocks',[]) if ' ｜ 暂停新增至 ' not in b or
+                   any(e['stage']=='暂停新入场' and e['title'] in b and nz(e['until_utc'])+' NZ（含）' in b
+                       for e in out['news_alerts'])]
     return finalize(out)
 
 
@@ -2269,6 +2515,8 @@ def event_lines(data):
     sections={}
     active=[]
     for ev in data.get('news_alerts',[]):
+        if ev.get('stage')=='今日已过保护时段' or (ev.get('until_utc') and utc(ev['until_utc'])<utc(data['scan_utc'])):
+            continue
         if not all(key in ev for key in ('stage','title','scope','event_utc','pause_utc','until_utc')):
             sections.setdefault('',[]).append(ev['text'])
             continue
@@ -2291,8 +2539,6 @@ def event_lines(data):
         if stage=='暂停新入场':
             marker='⛔ 已暂停新入场'
             active.append(ev)
-        elif stage=='今日已过保护时段':
-            marker='本次暂停已结束'
         else:
             marker='🔴 暂停新入场'
         rows.extend([when+' '+title, f"{marker} {period}（{ev['scope']}）"])
@@ -2408,8 +2654,11 @@ def moving_average_lines(data,only=None):
             continue
         label=ASSET_LABELS.get(name,name)
         if name in limits:
-            phrase=('日内涨破十日均线，坚决做多' if limits[name]=='Buy'
-                    else '日内跌破十日均线，坚决做空')
+            phase=data.get('notification_state',{}).get('ma10_days',{}).get(name,{}).get('phase')
+            phrase=('日线收盘确认上破 MA10，仅做多' if limits[name]=='Buy'
+                    else '日线收盘确认跌破 MA10，仅做空')
+            if phase in (2,3):
+                phrase+=f'（第{phase}个交易日）'
             rows.append(f'🔒 {label} ｜ {phrase}')
         snap=snapshots.get(name)
         if snap and snap['buy_delta']:
@@ -2423,6 +2672,9 @@ def report(data,previous=None):
     lines=['📊 胜利循环 '+VERSION, nz(data['scan_utc'])+' 新西兰时间']
     for notice in data.get('tp1_alerts',[]):
         lines.extend(['',notice['text']])
+    pairs=[x for x in data.get('reversal_alerts',[]) if x.get('telegram')!='sent']
+    if pairs:
+        lines.extend(['',pair_text(pairs)])
     news,active=event_lines(data)
     lines.extend(news)
 
@@ -2436,9 +2688,8 @@ def report(data,previous=None):
     if data.get('config_hold') and '成本配置待核实' not in blocks:
         blocks.append('成本配置待核实')
     for reason in blocks:
-        # Suppress only a duplicate of an event already shown as active.
-        if ' ｜ 暂停新增至 ' in reason and any(
-                e['title'] in reason and nz(e['until_utc'])+' NZ（含）' in reason for e in active):
+        # Events are rendered exclusively from their unexpired windows.
+        if ' ｜ 暂停新增至 ' in reason:
             continue
         if reason=='重大事件日历未核实，暂停新计划':
             alerts=[a for a in alerts if a!='重大事件日历未核实，新信号暂缓']
@@ -2637,8 +2888,21 @@ def run(folder=Path('reports')):
     payload=as_json(data)
     write_atomic(folder/'news_alerts.md','\n\n'.join(e['text'] for e in data.get('news_alerts',[])))
     write_atomic(folder/'tp1_alerts.md',alert_text+'\n' if alert_text else '')
+    pairs=data.get('reversal_alerts',[])
+    pattern_message=pair_text(pairs)
+    write_atomic(folder/'reversal_alerts.md',pattern_message+'\n' if pairs else '')
     write_atomic(folder/'latest.md',message)
     write_atomic(path,payload)
+    if pairs and os.getenv('VC_REVERSAL_TELEGRAM','1')!='0':
+        # A single compact message for all fresh patterns, with fallback to
+        # latest.md when the direct Telegram configuration is unavailable.
+        status=post_notice(pattern_message)
+        for event in pairs:
+            event['telegram']=status
+        if status=='sent':
+            message=report(data,previous)
+            write_atomic(folder/'latest.md',message)
+        write_atomic(path,as_json(data))
     if extra and alerts:
         for event in alerts:
             result=post_notice(tp1_message(event))

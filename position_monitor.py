@@ -1,139 +1,175 @@
-"""胜利循环 · 独立持仓监控 V2.0 | Hyperliquid mainnet | Python 3.10+.
-每次执行采集一次。保留 position_reports/latest.json 以继续比较。
-python position_monitor.py --no-send --output preview_reports
+"""胜利循环 · 四品种持仓 V4.0 | Python 3.10+
+默认使用 Hyperliquid 公开榜单滚动样本，不需要付费密钥。
+完整快照需显式选择 --source goldrush 和 GOLDRUSH_API_KEY，每次下载消耗额度。
+--snapshot FILE 只回放同格式的本地 JSON，不发送消息。--no-send 仅关闭推送。
+账户价值严格大于 100 美元。仅统计当期未平仓的合约。数量按合约原生单位。
 """
 from __future__ import annotations
 
-import argparse
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from email.utils import parsedate_to_datetime
+from bisect import bisect_right
+import threading
+import argparse
+import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import sys
-import threading
 import time
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import requests
 
-INFO = 'https://api.hyperliquid.xyz/info'
+
 BOARD = 'https://stats-data.hyperliquid.xyz/Mainnet/leaderboard'
-SOURCE = 'hyperliquid-mainnet-v2'
+INFO = 'https://api.hyperliquid.xyz/info'
+URL = 'https://hypercore.goldrushdata.com/info'
+EQUITY_FLOOR = Decimal('100')
 NZ = ZoneInfo('Pacific/Auckland')
-ASSETS = {'xyz:GOLD': '🟡 黄金', 'BTC': '🟠 比特币'}
-SIDES = {'long': '多头', 'short': '空头'}
-FIELDS = ('long_usd', 'short_usd', 'gap_usd')
+ASSETS = {'xyz:GOLD':'🟡 黄金','BTC':'🟠 比特币','xyz:XYZ100':'🔵 纳指代理','xyz:CL':'🟤 WTI 原油'}
+VENUES = {'xyz':('xyz:GOLD','xyz:XYZ100','xyz:CL'), 'main':('BTC',)}
+UNITS = {'xyz:GOLD':'GOLD','BTC':'BTC','xyz:XYZ100':'XYZ100','xyz:CL':'CL'}
 ZERO = Decimal(0)
-ROSTER_SIZE = 120
-MIN_EQUITY = 1_000_000
-ROSTER_TTL = 86400
-MAX_AGE = 240
-MIN_INTERVAL, MAX_INTERVAL = 600, 1320
-MIN_COVERAGE = 95
-ADDRESS = re.compile(r'0x[0-9a-f]{40}')
-BAD_DATA = (KeyError, ValueError, TypeError, AttributeError, InvalidOperation, OverflowError)
+MAX_AGE = 900
+MIN_GAP = 480
+REQUEST_INTERVAL = 0.118
+RUN_BUDGET = 425
+BATCH = {'xyz':1750, 'main':1750}
+ADDRESS = re.compile('0x[0-9a-f]{40}')
+FORMAT_ERRORS = (TypeError, AttributeError, KeyError, ValueError, ArithmeticError)
+
+
+class Invalid(Exception):
+    """An error that can be shown to the operator without leaking credentials."""
+
+
+class Unchanged(Exception):
+    pass
 
 
 def number(value):
-    x = Decimal(str(value))
-    if not x.is_finite():
-        raise ValueError('nonfinite')
-    return x
+    try:
+        x = Decimal(str(value))
+        if not x.is_finite() or not -40 <= x.adjusted() <= 40:
+            raise Invalid('无效的金额或数量')
+        return x
+    except (ValueError, InvalidOperation):
+        raise Invalid('金额或数量缺失') from None
 
 
 def nz(stamp, fmt='%m-%d %H:%M'):
     return datetime.fromtimestamp(stamp, NZ).strftime(fmt)
 
 
-def roster_from_board(data):
-    """Select once per day. Weekly activity excludes large dormant wallets."""
-    ranked = {}
-    for row in data['leaderboardRows']:
-        try:
-            addr = row['ethAddress'].lower()
-            value = number(row['accountValue'])
-            if value < MIN_EQUITY or not ADDRESS.fullmatch(addr):
-                continue
-            if number(dict(row['windowPerformances'])['week']['vlm']) > 0:
-                ranked[addr] = max(value, ranked.get(addr, ZERO))
-        except BAD_DATA:
-            continue
-    if len(ranked) < ROSTER_SIZE:
-        raise ValueError('insufficient leaderboard rows')
-    return sorted(sorted(ranked, key=lambda a: (-ranked[a], a))[:ROSTER_SIZE])
+def read_id(data, now):
+    sid = data.get('snapshot_id')
+    t = data.get('timestamp')
+    if not isinstance(sid, str) or not sid or len(sid) > 160 or type(t) is not int:
+        raise Invalid('未取得有效的快照编号或时间')
+    if not -30 <= now - t <= MAX_AGE:
+        raise Invalid('快照已过期或时间异常')
+    return sid, t
 
 
-def valid_roster(obj, now):
+def check_time(data, previous, now):
+    sid, t = read_id(data, now)
+    if previous:
+        if sid == previous['snapshot_id'] or t == previous['timestamp']:
+            raise Unchanged('快照未更新，本轮不重复推送')
+        if t < previous['timestamp']:
+            raise Invalid('收到倒序快照，已保留最新基准')
+        if t - previous['timestamp'] < MIN_GAP:
+            raise Unchanged('快照间隔不足 8 分钟，保留上次基准')
+    return sid, t
+
+
+def call_api(key, body):
+    """Do not retry a potentially billable download."""
     try:
-        members = obj['members']
-        return (0 <= now - obj['selected_at'] < 2 * ROSTER_TTL
-                and len(members) == len(set(members)) == ROSTER_SIZE
-                and all(ADDRESS.fullmatch(a) for a in members))
-    except BAD_DATA:
-        return False
+        with requests.post(URL, headers={'Authorization': 'Bearer ' + key},
+                           json=body, timeout=(6, 65), allow_redirects=False) as resp:
+            if resp.status_code != 200:
+                detail = {401: '密钥无效', 402: '可用额度不足', 403: '账户无权限',
+                          429: '请求受到限流', 503: '暂无新鲜快照'}
+                raise Invalid(detail.get(resp.status_code, f'快照接口 HTTP {resp.status_code}'))
+            return json.loads(resp.content, parse_float=Decimal)
+    except (requests.RequestException, ValueError):
+        raise Invalid('快照接口连接失败或未返回完整 JSON') from None
 
 
-def choose_roster(old, now):
-    cached = valid_roster(old, now)
-    if cached and now - old['selected_at'] < ROSTER_TTL:
-        return old, ''
+def fetch(previous):
+    key = os.environ.get('GOLDRUSH_API_KEY', '').strip()
+    if not key:
+        raise Invalid('缺少 GOLDRUSH_API_KEY。未下载快照，也未使用旧样本。')
+    meta = call_api(key, {'type': 'perpSnapshotTimestamp'})
+    _, at = check_time(meta, previous, time.time())
+    raw = call_api(key, {'type': 'perpSnapshots', 'market_names': list(ASSETS),
+                         'format': 'json'})
+    # It is valid for the endpoint to roll over to a newer snapshot in between.
+    if read_id(raw, time.time())[1] < at:
+        raise Invalid('数据快照早于预检时间')
+    return raw
+
+
+def public_id(address):
+    return hashlib.sha256(address.encode('ascii')).hexdigest()[:32]
+
+
+def address_pool(data):
+    # Only use the board for discovery. An old accountValue never admits or
+    # excludes a position. Read current per-DEX equity with the position.
+    eligible = {}
+    for r in data['leaderboardRows']:
+        try:
+            a = r['ethAddress'].lower()
+            if not ADDRESS.fullmatch(a):
+                continue
+            eligible[public_id(a)] = a
+        except (Invalid, *FORMAT_ERRORS):
+            continue
+    return eligible
+
+
+def leaderboard():
     for attempt in range(2):
         try:
-            resp = requests.get(BOARD, timeout=(6, 40))
-            resp.raise_for_status()
-            members = roster_from_board(resp.json())
-            return {'selected_at': now, 'members': members}, ''
-        except (requests.RequestException, *BAD_DATA):
+            with requests.get(BOARD, timeout=(5, 24)) as r:
+                r.raise_for_status()
+                modified = r.headers.get('Last-Modified') or r.headers.get('Date')
+                timestamp = int(parsedate_to_datetime(modified).timestamp())
+                if not -60 <= time.time() - timestamp <= 7200:
+                    raise ValueError('stale board')
+                eligible = address_pool(r.json())
+                if eligible:
+                    return eligible, timestamp
+        except (requests.RequestException, *FORMAT_ERRORS):
             if not attempt:
-                time.sleep(2)
-    if cached:
-        return old, '名单刷新失败，沿用上次名单，持仓仍重新读取'
-    return {}, '未取得有效的公开账户名单，本轮不计算'
-
-
-def position(data, coin):
-    """Return a validated timestamp and signed size, notional, signed PnL.
-    An empty, successful snapshot is distinct from a failed response.
-    """
-    ts = data['time']
-    if type(ts) is not int or not isinstance(data['assetPositions'], list):
-        raise ValueError('bad snapshot')
-    found = None
-    for item in data['assetPositions']:
-        p = item['position']
-        if not isinstance(p['coin'], str) or not p['coin']:
-            raise ValueError('invalid symbol')
-        if p['coin'] != coin:
-            continue
-        if found is not None:
-            raise ValueError('duplicate position')
-        size, usd, pnl = (number(p[k]) for k in ('szi', 'positionValue', 'unrealizedPnl'))
-        if not size or usd <= 0:
-            raise ValueError('invalid open position')
-        found = [str(size), str(usd), str(pnl)]
-    return ts / 1000, found
+                time.sleep(1)
+    raise RuntimeError('未取得有效的近期榜单。保留旧记录，跳过本次统计。')
 
 
 class Reader:
-    """Read only. Pace the whole process, including retries, below 7 requests/s."""
-    def __init__(self):
+    """Read only. Pace the whole process, including retries, below 8.5 requests/s."""
+    def __init__(self, deadline):
         self.lock = threading.Lock()
         self.local = threading.local()
         self.next_request = 0.0
-        self.deadline = time.monotonic() + 205
+        self.deadline = deadline
 
-    def fetch(self, addr, coin):
+    def fetch(self, addr, venue):
         if not hasattr(self.local, 'session'):
             self.local.session = requests.Session()
         payload = {'type': 'clearinghouseState', 'user': addr}
-        if ':' in coin:
-            payload['dex'] = coin.split(':', 1)[0]
+        if venue=='xyz':
+            payload['dex'] = 'xyz'
         reason = '网络异常'
         for attempt in range(3):
+            if time.monotonic() >= self.deadline:
+                return '超时'
             if attempt:
                 time.sleep(1.5 * attempt)
             with self.lock:
@@ -141,7 +177,7 @@ class Reader:
                 if time.monotonic() + delay >= self.deadline:
                     return '超时'
                 time.sleep(delay)
-                self.next_request = time.monotonic() + 0.16
+                self.next_request = time.monotonic() + REQUEST_INTERVAL
             try:
                 with self.local.session.post(INFO, json=payload, timeout=(4, 9)) as resp:
                     if resp.status_code == 429:
@@ -150,243 +186,266 @@ class Reader:
                         reason = '接口限流'
                         continue
                     resp.raise_for_status()
-                    ts, pos = position(resp.json(), coin)
-                    if -30 <= time.time() - ts <= MAX_AGE:
+                    ts, pos = current_positions(resp.json(),venue)
+                    if -30 <= time.time() - ts <= 90:
                         return ts, pos
                     reason = '时间异常'
             except requests.RequestException:
                 reason = '请求失败'
-            except BAD_DATA:
+            except (Invalid, *FORMAT_ERRORS):
                 reason = '字段异常'
         return reason
 
 
-def collect(members):
-    reader = Reader()
-    samples = {coin: {} for coin in ASSETS}
-    with ThreadPoolExecutor(max_workers=12) as pool:
-        tasks = {pool.submit(reader.fetch, a, c): (c, a) for a in members for c in ASSETS}
-        for future in as_completed(tasks):
-            coin, addr = tasks[future]
-            samples[coin][addr] = future.result()
-    return samples
-
-
-def frame_for(members, sample, now):
-    """Only successful, fresh, per-venue responses can establish a flat wallet."""
-    stamps, missing, positions, errors = [], [], {}, Counter()
-    for i, addr in enumerate(members):
-        row = sample.get(addr, '未返回')
-        if isinstance(row, str) or not -30 <= now - row[0] <= MAX_AGE:
-            missing.append(str(i))
-            errors[row if isinstance(row, str) else '采集耗时过长'] += 1
+def current_positions(data,venue):
+    hits={}
+    if type(data['time']) is not int or not isinstance(data['assetPositions'],list):
+        raise Invalid('快照缺失')
+    # The free source is per-DEX. It does not report unified wallet equity.
+    if number(data['marginSummary']['accountValue']) <= EQUITY_FLOOR:
+        return data['time']/1000,None
+    for item in data['assetPositions']:
+        pos=item['position']
+        coin=pos['coin']
+        if coin not in VENUES[venue]:
             continue
-        ts, pos = row
-        stamps.append(ts)
-        if pos is not None:
-            positions[str(i)] = pos
-    if len(stamps) * 100 < MIN_COVERAGE * len(members) or not stamps:
-        return None, dict(errors)
-    lo, hi = min(stamps), max(stamps)
-    return {'at': int((lo + hi) / 2), 'first': lo, 'last': hi,
-            'missing': missing, 'positions': positions}, dict(errors)
+        if coin in hits:
+            raise Invalid('同一地址同一合约重复')
+        size=number(pos['szi'])
+        if size:
+            hits[coin]=(size,number(pos['unrealizedPnl']))
+    return data['time']/1000,hits
 
 
-def valid_frames(frames, size):
-    """Do not infer closed positions from malformed state or legacy data."""
-    allowed = set(map(str, range(size)))
-    try:
-        if not isinstance(frames, list) or len(frames) > 2:
-            return []
-        for f in frames:
-            missing = set(f['missing'])
-            if (not missing <= allowed or not set(f['positions']) <= allowed - missing
-                    or len(missing) * 100 > (100 - MIN_COVERAGE) * size
-                    or not 0 < f['first'] <= f['at'] + 1
-                    or not f['at'] <= f['last'] <= f['first'] + MAX_AGE + 30):
-                return []
-            for pos in f['positions'].values():
-                s, v, _ = map(number, pos)
-                if not s or v <= 0:
-                    return []
-        if len(frames) == 2 and not MIN_INTERVAL <= frames[1]['at'] - frames[0]['at'] <= MAX_INTERVAL:
-            return []
-        return frames
-    except BAD_DATA:
-        return []
+def summary(pairs):
+    """Negative short PnL remains negative. Quantities are both displayed positive."""
+    longs=shorts=0
+    buy=sell=long_pnl=short_pnl=ZERO
+    for qty,pnl in pairs:
+        if qty>0:
+            longs+=1
+            buy+=qty
+            long_pnl+=pnl
+        elif qty<0:
+            shorts+=1
+            sell-=qty
+            short_pnl+=pnl
+    return dict(holders=longs+shorts,long_count=longs,short_count=shorts,
+                long_qty=buy,short_qty=sell,net_qty=buy-sell,
+                long_pnl_usd=long_pnl,short_pnl_usd=short_pnl,
+                pnl_gap_usd=long_pnl-short_pnl)
 
 
-def totals(frame, cohort):
-    d = {k: ZERO for k in ('long_usd', 'short_usd', 'long_pnl_usd', 'short_pnl_usd')}
-    d['holders'] = 0
-    for i, pos in frame['positions'].items():
-        if i not in cohort:
+def whole_market(rows):
+    """Do not use a position's notional as its owner's equity."""
+    if not isinstance(rows,list) or not rows:
+        raise Invalid('缺少市场数据')
+    seen=set()
+    balance=ZERO
+    missing=0
+    selected=[]
+    for r in rows:
+        addr=r['address'].lower()
+        if not ADDRESS.fullmatch(addr) or addr in seen:
+            raise Invalid('账户地址无效或重复')
+        seen.add(addr)
+        qty=number(r['size'])
+        if not qty:
             continue
-        s, value, pnl = map(number, pos)
-        side = 'long' if s > 0 else 'short'
-        d[side + '_usd'] += value
-        d[side + '_pnl_usd'] += pnl
-        d['holders'] += 1
-    d['gap_usd'] = d['long_pnl_usd'] - d['short_pnl_usd']
-    return d
-
-
-def loss_adds(frames, cohort, values):
-    """Count only the same losing wallets adding twice to the same side."""
-    losing = [k for k in SIDES if values[k + '_pnl_usd'] < 0]
-    if len(frames) < 3:
-        return {side: None for side in losing}
-    counts = {side: 0 for side in losing}
-    for i in cohort:
-        positions = [f['positions'].get(i) for f in frames]
-        if not all(positions) or any(number(p[2]) >= 0 for p in positions):
+        balance+=qty
+        if r['account_value'] is None:
+            missing+=1
             continue
-        a, b, c = (number(p[0]) for p in positions)
-        if 0 < a < b < c and 'long' in counts:
-            counts['long'] += 1
-        if 0 > a > b > c and 'short' in counts:
-            counts['short'] += 1
-    return counts
+        if number(r['account_value'])<=EQUITY_FLOOR:
+            continue
+        value,entry=number(r['notional_size']),number(r['entry_price'])
+        if value<=0 or entry<=0:
+            raise Invalid('开仓价或市值缺失')
+        # Both values come from this exact block. Funding and fees are separate.
+        pnl=(value-abs(qty)*entry)*(1 if qty>0 else -1)
+        selected.append((qty,pnl))
+    if abs(balance)>Decimal('0.00000001'):
+        raise Invalid('过滤前多空总量不平衡，疑似缺页')
+    if missing==len(rows):
+        raise Invalid('账户价值全部未知')
+    return dict(summary(selected),unknown=missing,raw_rows=len(rows))
 
 
-def evaluate(frame, prior, size, reset=''):
-    """All displayed levels and changes use a single common cohort for this run."""
-    current = set(map(str, range(size))) - set(frame['missing'])
-    frames = [frame]
-    advance = True
-    note = reset or '首次采集'
-    if prior:
-        gap = frame['at'] - prior[-1]['at']
-        if gap < -30:
-            note = '采集时间异常，重建基准'
-        elif gap < MIN_INTERVAL:
-            advance = False
-            note = '间隔不足，保留原基准'
-        elif gap > MAX_INTERVAL:
-            note = '间隔过长，重建基准'
-        else:
-            for other in reversed(prior):
-                matched = current - set(other['missing'])
-                if len(matched) * 100 < size * MIN_COVERAGE:
-                    note = '共同样本不足，重建基准'
-                    break
-                current = matched
-                frames.insert(0, other)
-    last = totals(frame, current)
-    result = dict(last, sample_count=len(current), at=frame['at'],
-                  loss_adds=loss_adds(frames, current, last),
-                  comparison=None, observations=len(frames))
-    if len(frames) >= 2:
-        prev = totals(frames[-2], current)
-        result['comparison'] = dict({k: last[k] - prev[k] for k in FIELDS},
-                                    at=frames[-2]['at'])
-    else:
-        result['baseline_note'] = note
-    # A manual repeat within 10 minutes must not create a second add.
-    return result, frames[-2:] if advance else prior
-
-
-def analyse(roster, samples, now, previous, notice=''):
-    members = roster.get('members', [])
-    same_source = previous.get('source') == SOURCE
-    same = same_source and previous.get('roster', {}).get('members') == members
-    result = {'source': SOURCE, 'retrieved_at': datetime.fromtimestamp(now, timezone.utc).isoformat(),
-              'roster': roster, 'assets': {}, 'frames': {}, 'notice': notice}
-    if not members:
-        return result
+def full_report(raw,previous,now,mode):
+    sid,t=check_time(raw,previous,now)
+    markets={}
+    for page in raw['markets']:
+        coin=page['market']
+        if coin not in ASSETS:
+            continue
+        if coin in markets:
+            raise Invalid('快照市场重复')
+        markets[coin]=page['positions']
+    assets={}
     for coin in ASSETS:
-        old = previous.get('frames', {}).get(coin) if same else None
-        prior = valid_frames(old, len(members))
-        frame, errors = frame_for(members, samples.get(coin, {}), now)
-        if frame is None:
-            result['assets'][coin] = {'error': '有效样本不足，本轮不计算',
-                                      'sample_count': len(members) - sum(errors.values()),
-                                      'errors': errors}
-            result['frames'][coin] = []
+        try:
+            assets[coin]=whole_market(markets.get(coin))
+        except Invalid as error:
+            assets[coin]={'error':str(error)}
+        except FORMAT_ERRORS:
+            assets[coin]={'error':'持仓字段不完整'}
+    return dict(mode=mode,snapshot_id=sid,timestamp=t,assets=assets)
+
+
+def rotate(accounts,previous,venue):
+    """Keep rechecking open accounts and rotate the rest. Never reuse old PnL."""
+    keys=sorted(accounts)
+    limit=BATCH[venue]
+    rec=previous.get('next',{}).get(venue,{})
+    held=list(dict.fromkeys(k for k in rec.get('held',[]) if k in accounts))
+    retained=held[:int(limit*.80)]
+    first=bisect_right(keys,rec.get('cursor',''))
+    keep=set(retained)
+    extra=[k for k in keys[first:]+keys[:first] if k not in keep][:limit-len(keep)]
+    return retained+extra,extra[-1] if extra else ''
+
+
+def free_report(previous,accounts,board_at,deadline):
+    reader=Reader(deadline)
+    queues={v:rotate(accounts,previous,v) for v in VENUES}
+    kept={v:{} for v in VENUES}
+    times=[]
+    with ThreadPoolExecutor(max_workers=22) as pool:
+        tasks={}
+        for i in range(max(len(q[0]) for q in queues.values())):
+            for v,(keys,_) in queues.items():
+                if i<len(keys):
+                    tag=keys[i]
+                    tasks[pool.submit(reader.fetch,accounts[tag],v)]=(v,tag)
+        for future in as_completed(tasks):
+            v,k=tasks[future]
+            ret=future.result()
+            if isinstance(ret,tuple):
+                kept[v][k]=ret
+    now=time.time()
+    assets={}
+    next_round={}
+    for v,(keys,cursor) in queues.items():
+        valid={k:kept[v][k] for k in keys if k in kept[v] and -30<=now-kept[v][k][0]<=570}
+        times.extend(ts for ts,hits in valid.values())
+        held=[k for k,(ts,hits) in valid.items() if hits]
+        next_round[v]={'held':held,'cursor':cursor}
+        for coin in VENUES[v]:
+            if not valid:
+                assets[coin]={'error':'本轮未取得有效持仓'}
+                continue
+            qualified=[hits for ts,hits in valid.values() if hits is not None]
+            positions=[hits[coin] for hits in qualified if coin in hits]
+            assets[coin]=dict(summary(positions),checked=len(valid),qualified=len(qualified),
+                              failed=len(keys)-len(valid))
+    if not times:
+        raise Invalid('接口不可用，未使用旧记录')
+    return dict(mode='free',timestamp=int(max(times)),first=int(min(times)),board_at=board_at,
+                pool_size=len(accounts),assets=assets,next=next_round)
+
+
+def quantity(x,sign=False):
+    s=format(abs(number(x)),'f')
+    if '.' in s:
+        s=s.rstrip('0').rstrip('.')
+    return ('-' if x<0 else '+' if sign and x>0 else '')+s
+
+
+def usd(x):
+    if x!=0 and abs(x)<Decimal('0.005'):
+        return ('+' if x>0 else '-')+'不足0.005'
+    return f'{x:+,.2f}' if x else '0.00'
+
+
+def add_lot_sizes(result):
+    # Never assume a particular broker's contract specifications.
+    for coin,m in result['assets'].items():
+        value=os.getenv('VC_'+UNITS[coin]+'_UNITS_PER_LOT','').strip()
+        if not value or 'error' in m:
             continue
-        reset = '名单已更新，重建基准' if same_source and not same else ''
-        metrics, keep = evaluate(frame, prior, len(members), reset)
-        metrics.update(first=frame['first'], last=frame['last'], errors=errors)
-        result['assets'][coin] = metrics
-        result['frames'][coin] = keep
-    return result
-
-
-def money(x, sign=False):
-    amount = number(x)
-    if not amount:
-        return '0'
-    prefix = '+' if sign and amount > 0 else ('-' if amount < 0 else '')
-    if abs(amount) < 100:
-        if abs(amount) < Decimal('0.01'):
-            return f'{prefix}{abs(amount):f} 美元'
-        return f'{prefix}{abs(amount):,.2f} 美元'
-    return f'{prefix}{abs(amount) / 10000:,.2f}'
-
-
-def describe_loss(metric):
-    values = metric['loss_adds']
-    if not values:
-        return '两侧均无整体浮亏' if metric['holders'] else '样本无持仓'
-    parts = []
-    for k, count in values.items():
-        if count is None:
-            status = f"待观察 {metric['observations']}/3"
-        elif count:
-            status = f'{count} 户连续加仓'
-        else:
-            status = '未见连续加仓'
-        parts.append(f"{SIDES[k]}整体浮亏，{status}")
-    return ' ｜ '.join(parts)
+        try:
+            factor=number(value)
+            if factor<=0:
+                raise Invalid('每手数量必须大于 0')
+        except Invalid:
+            m['lot_error']=True
+            continue
+        m.update(units_per_lot=factor,long_lots=m['long_qty']/factor,
+                 short_lots=m['short_qty']/factor,net_lots=m['net_qty']/factor)
 
 
 def render(result):
-    now = datetime.fromisoformat(result['retrieved_at']).timestamp()
-    lines = ['📊 胜利循环｜多空持仓监控', nz(now) + ' 新西兰时间',
-             'Hyperliquid 大额账户样本 · 单位 万美元']
-    if result['notice']:
-        lines.append('⚠️ ' + result['notice'])
-    for coin, m in result['assets'].items():
-        n = len(result['roster']['members'])
-        title = ASSETS[coin] + ' ' + coin
-        lines.extend(['', title])
+    mode=result['mode']
+    lines=['📊 胜利循环｜四品种持仓']
+    if mode=='free':
+        lines += [f"{nz(result['first'])}–{nz(result['timestamp'],'%H:%M')} 新西兰时间",
+                  f"免费滚动样本 · 名单 {result['pool_size']:,} 户 · 非全平台"]
+    else:
+        label='本地回放' if mode=='file' else 'GoldRush 市场快照'
+        lines += [f"{label} · {nz(result['timestamp'])} NZ",'浮盈亏按快照市值和开仓均价计算']
+    scope='查询时合约账户权益' if mode=='free' else '快照账户价值'
+    lines+=[scope+' > 100 美元 · 只计未平仓',
+            '净数量与浮盈亏差均按多头减空头计算']
+    for coin,title in ASSETS.items():
+        m=result['assets'][coin]
+        lines.extend(['',title+' '+coin])
         if 'error' in m:
-            lines.append(f"⚠️ {m['error']}（{m['sample_count']}/{n}）")
+            lines.append('⚠️ '+m['error']+'，本轮跳过')
             continue
-        comp = m['comparison']
-        span = ('较 ' + nz(comp['at'], '%H:%M')) if comp else m['baseline_note']
-        lines.append(f"{m['sample_count']}/{n} 户 · 持仓 {m['holders']} 户 · {span}")
-        for label, key in zip(('多头持仓', '空头持仓', '浮盈亏差（多−空）'), FIELDS):
-            diff = f"（变化 {money(comp[key], True)}）" if comp else ''
-            lines.append(label + ' ' + money(m[key], key == 'gap_usd') + diff)
-        lines.append('亏损方加仓｜' + describe_loss(m))
+        scope=f"持仓 {m['holders']:,} 户（多 {m['long_count']:,} / 空 {m['short_count']:,}）"
+        if mode=='free':
+            scope+=f" · 查 {m['checked']:,} 户，达标 {m['qualified']:,} 户"
+        lines.append(scope)
+        if m.get('unknown'):
+            lines.append(f"⚠️ 另有 {m['unknown']} 户价值未知，未计入")
+        if m.get('failed'):
+            lines.append(f"⚠️ {m['failed']} 户未核实，已排除")
+        if m.get('lot_error'):
+            lines.append('⚠️ 每手数量配置无效，未折算手数')
+        if not m['holders']:
+            lines.append('已核实范围内数量差 0，浮盈亏差 0.00 美元')
+            continue
+        lines.append(f"数量 · 多 {quantity(m['long_qty'])} / 空 {quantity(m['short_qty'])}")
+        lines.append(f"多空数量差 {quantity(m['net_qty'],True)} {UNITS[coin]}")
+        if 'net_lots' in m:
+            gap=m['net_lots']
+            shown=quantity(round(gap,8),True) if not gap or abs(gap)>=Decimal('0.00000001') else ('+' if gap>0 else '-')+'不足0.00000001'
+            lines.append(f"多空手数差 {shown} 手（每手 {quantity(m['units_per_lot'])} {UNITS[coin]}）")
+        lines.append(f"浮盈亏 · 多 {usd(m['long_pnl_usd'])} / 空 {usd(m['short_pnl_usd'])}")
+        lines.append(f"多空浮盈亏差 {usd(m['pnl_gap_usd'])} 美元")
+    lines+=['','数量按原生单位，仅配置合约规格后折算手数。']
+    if mode=='free':
+        lines.append('按所在合约市场的账户权益筛选，未合并其他市场和现货。')
     return '\n'.join(lines)
 
 
-def load_previous(path):
+def load_previous(path,mode):
     try:
-        data = json.loads((path / 'latest.json').read_text(encoding='utf-8'))
-        if (isinstance(data, dict) and data.get('source') == SOURCE
-                and isinstance(data.get('roster'), dict) and isinstance(data.get('frames'), dict)):
-            return data
-    except (OSError, ValueError):
-        pass
-    return {}
+        d=json.loads((path/'latest.json').read_bytes())
+        if d.get('version')!='PM4' or d.get('mode')!=mode:
+            return {}
+        if type(d.get('timestamp')) is not int:
+            return {}
+        if mode!='free' and not d.get('snapshot_id'):
+            return {}
+        for item in d.get('next',{}).values():
+            if not isinstance(item.get('cursor'),str) or not all(isinstance(k,str) for k in item['held']):
+                return {}
+        return d
+    except (OSError,*FORMAT_ERRORS):
+        return {}
 
 
-def save(path, result, report):
-    path.mkdir(parents=True, exist_ok=True)
-    def encode(record):
-        return json.dumps(record, ensure_ascii=False, default=str, allow_nan=False,
-                          separators=(',', ':'))
-    for name, body in (('latest.md', report), ('latest.json', encode(result))):
-        temp = path / f'.{name}.{os.getpid()}.tmp'
-        temp.write_text(body + '\n', encoding='utf-8')
-        temp.replace(path / name)
-    summary = {k: v for k, v in result.items() if k not in ('roster', 'frames')}
-    summary['selected_at'] = result['roster'].get('selected_at')
-    with (path / 'history.jsonl').open('a', encoding='utf-8') as f:
-        f.write(encode(summary) + '\n')
+def save(path,result,report):
+    def encode(obj):
+        return json.dumps(obj,ensure_ascii=False,default=str,allow_nan=False,separators=(',',':'))
+    path.mkdir(parents=True,exist_ok=True)
+    for name,content in [('latest.md',report),('latest.json',encode(result))]:
+        tmp=path/f'.{os.getpid()}.{name}.tmp'
+        tmp.write_text(content+'\n',encoding='utf-8')
+        tmp.replace(path/name)
+    with (path/'history.jsonl').open('a',encoding='utf-8') as fp:
+        fp.write(encode({k:v for k,v in result.items() if k!='next'})+'\n')
 
 
 def notify(report):
@@ -414,23 +473,51 @@ def notify(report):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--no-send', action='store_true', help='本地预览，不推送')
-    parser.add_argument('--output', type=Path, help='状态目录，默认正式与预览分开')
-    args = parser.parse_args(argv)
-    path = args.output or Path('position_preview' if args.no_send else 'position_reports')
-    previous = load_previous(path)
-    roster, note = choose_roster(previous.get('roster'), int(time.time()))
-    samples = collect(roster['members']) if roster else {}
-    result = analyse(roster, samples, time.time(), previous, note)
-    report = render(result)
-    save(path, result, report)
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source',choices=['free','goldrush'],default=os.getenv('VC_POSITION_SOURCE','free'))
+    parser.add_argument('--snapshot',type=Path,help='本地完整 JSON 快照，离线回放')
+    parser.add_argument('--no-send',action='store_true',help='不发送。选择在线付费源时仍消耗额度')
+    parser.add_argument('--output',type=Path)
+    args=parser.parse_args(argv)
+    mode='file' if args.snapshot else args.source
+    if mode not in ('free','goldrush','file'):
+        parser.error('请检查 VC_POSITION_SOURCE')
+    preview=args.no_send or mode=='file'
+    path=args.output or Path('position_replay' if mode=='file' else
+                             'position_preview' if preview else 'position_reports')
+    if preview and path.resolve()==Path('position_reports').resolve():
+        parser.error('预览请使用独立目录')
+    previous=load_previous(path,mode)
+    try:
+        if mode=='file':
+            raw=json.loads(args.snapshot.read_bytes(),parse_float=Decimal)
+            result=full_report(raw,previous,raw['timestamp'],mode)
+        elif mode=='goldrush':
+            raw=fetch(previous)
+            result=full_report(raw,previous,time.time(),mode)
+        else:
+            deadline=time.monotonic()+RUN_BUDGET
+            accounts,board_at=leaderboard()
+            result=free_report(previous,accounts,board_at,deadline)
+        add_lot_sizes(result)
+        result['version']='PM4'
+        result['retrieved_at']=datetime.now(timezone.utc).isoformat()
+        report=render(result)
+    except Unchanged as e:
+        print(e)
+        return 0
+    except (Invalid,RuntimeError) as e:
+        print(str(e),file=sys.stderr)
+        return 1
+    except (OSError,*FORMAT_ERRORS):
+        print('数据读取失败，本轮未计算。',file=sys.stderr)
+        return 1
+    save(path,result,report)
     print(report)
-    if not args.no_send:
+    if not preview:
         notify(report)
-    if not roster or any('error' in m for m in result['assets'].values()):
-        print('数据不足，已跳过受影响的品种。', file=sys.stderr)
+    return 0
 
 
-if __name__ == '__main__':
-    main()
+if __name__=='__main__':
+    raise SystemExit(main())
