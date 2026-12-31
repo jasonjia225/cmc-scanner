@@ -1,19 +1,20 @@
-# 覆盖 .github/workflows/positions.yml。每小时第 07、37 分触发，独立于主扫描器。
-name: Four-market position monitor V4.4
-run-name: "Positions V4.4 · ${{ github.event_name }} · ${{ inputs.run_now && '立即重查' || '常规检查' }}"
+# 配套 position_monitor.py V5.0。首次使用时在 Run workflow 勾选 run_now。
+name: Four-market position monitor V5.0
+run-name: "Positions V5.0 · ${{ github.event_name }} · ${{ inputs.run_now && '首次建池或立即复查' || '常规检查' }}"
 "on":
   schedule:
     - cron: "7,37 * * * *"
   workflow_dispatch:
     inputs:
       run_now:
-        description: "立即重查并推送（同一半小时已发送时才需要勾选）"
+        description: "首次建池或立即复查（不会重置已保存的名单）"
         type: boolean
         required: false
         default: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: hyperliquid-position-monitor-v4
@@ -21,7 +22,6 @@ concurrency:
 
 jobs:
   monitor:
-    # 所有触发均进入程序。只有该半小时已推送成功时，程序才会对普通重复触发去重。
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -33,35 +33,90 @@ jobs:
           python-version: "3.12"
       - name: Install monitor dependencies
         run: python -m pip install --disable-pip-version-check "requests>=2.32,<3" "cryptography>=43" tzdata
-      - name: Restore monitor progress and encrypted Vike index
+      - name: Restore fixed roster or enrollment progress
         uses: actions/cache/restore@v6
         with:
           path: |
-            position_reports/latest.json
-            position_reports/vike.bin
+            position_reports/pool.bin
+            position_reports/building.bin
             position_reports/sent.json
-          key: hl-positions-v44-${{ github.run_id }}-${{ github.run_attempt }}
+          key: hl-fixed-v5-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            hl-positions-v44-
-      - name: Verify positions on Hyperliquid and send the report
+            hl-fixed-v5-
+      - name: Find the last encrypted roster if the cache is missing
+        if: hashFiles('position_reports/pool.bin') == ''
+        id: backup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=vc-fixed-roster-v5&per_page=100" > "$RUNNER_TEMP/rosters.json"
+          python - <<'PY'
+          import json, os, pathlib
+          items = json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'rosters.json').read_text())['artifacts']
+          runs = [item for item in items if item['name']=='vc-fixed-roster-v5' and not item['expired']
+                  and (item.get('workflow_run') or {}).get('head_branch')==os.environ['GITHUB_REF_NAME']]
+          if runs:
+              rid = int(max(runs, key=lambda x: x['id'])['workflow_run']['id'])
+              with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+                  print('run_id='+str(rid),file=out)
+          PY
+      - name: Recover encrypted backup
+        if: steps.backup.outputs.run_id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: vc-fixed-roster-v5
+          path: ${{ runner.temp }}/roster
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.backup.outputs.run_id }}
+      - name: Locate the fixed roster
+        id: before
+        shell: bash
+        env:
+          RESTORED_RUN: ${{ steps.backup.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$RESTORED_RUN" ]]; then
+            install -D -m 600 "$RUNNER_TEMP/roster/pool.bin" position_reports/pool.bin
+          fi
+          if [[ ! -f position_reports/pool.bin || "$(date -u +%H)" == 00 ]]; then
+            echo "backup=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Verify positions and send only the two differences
+        id: scan
         env:
           VIKE_API_KEY: ${{ secrets.VIKE_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           FORCE_RUN: ${{ inputs.run_now || false }}
+          VC_GOLD_UNITS_PER_LOT: ${{ vars.VC_GOLD_UNITS_PER_LOT }}
+          VC_BTC_UNITS_PER_LOT: ${{ vars.VC_BTC_UNITS_PER_LOT }}
+          VC_XYZ100_UNITS_PER_LOT: ${{ vars.VC_XYZ100_UNITS_PER_LOT }}
+          VC_CL_UNITS_PER_LOT: ${{ vars.VC_CL_UNITS_PER_LOT }}
         shell: bash
         run: |
-          args=(--source auto --scheduled)
+          args=(--source fixed --scheduled)
           if [[ "$FORCE_RUN" == "true" ]]; then
-            args+=(--force)
+            args+=(--force --init-if-missing)
           fi
           python -u position_monitor.py "${args[@]}"
-      - name: Save monitor progress
-        if: ${{ !cancelled() && (hashFiles('position_reports/latest.json', 'position_reports/vike.bin') != '') }}
+      - name: Save encrypted progress and delivery marker
+        if: ${{ !cancelled() && (hashFiles('position_reports/pool.bin', 'position_reports/building.bin') != '') }}
         uses: actions/cache/save@v6
         with:
           path: |
-            position_reports/latest.json
-            position_reports/vike.bin
+            position_reports/pool.bin
+            position_reports/building.bin
             position_reports/sent.json
-          key: hl-positions-v44-${{ github.run_id }}-${{ github.run_attempt }}
+          key: hl-fixed-v5-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Backup encrypted roster after enrollment and daily
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' && steps.before.outputs.backup == 'yes' && hashFiles('position_reports/pool.bin') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: vc-fixed-roster-v5
+          path: position_reports/pool.bin
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+          overwrite: true
