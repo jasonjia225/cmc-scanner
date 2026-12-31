@@ -1,6 +1,6 @@
-"""胜利循环 V6.7.0. Research only, with no broker orders or position queries.
+"""胜利循环 V6.7.1. Research only, with no broker orders or position queries.
 
-运行方式与 V6.6.1 相同。保留旧跟踪状态，新增统计只计新版创建的模拟。
+运行方式与 V6.7.0 相同。短线和大趋势分开显示，沿用原有评分、跟踪和统计。
 主模拟至少 10 分。9 分只观察，通过风控时独立记录。形态提醒单独处理。
 reports/latest.json 的 statistics.v67 包含各组净值、分策略及品种统计。
 notification_state.study67.recent 保留最近 64 条结算记录，分组间不可相加。
@@ -58,7 +58,7 @@ def volume_allowed(name,d):
         return False
     return name != 'NZD/USD' and (name not in INDEX_FUTURES or (d.attrs.get('futures',False) or d.attrs.get('etf',False)))
 
-VERSION = "V6.7.0"
+VERSION = "V6.7.1"
 TF = {'15m': 900, '1h': 3600, '1d': 86400}
 SECONDS = {'15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
 PUSH_MIN_SCORE = 9  # Inclusive final score for the scheduled report.
@@ -2933,6 +2933,8 @@ ASSET_LABELS = {
     'Bitcoin (USD)':'比特币', 'Ethereum (USD)':'以太坊', 'Germany 40 - Cash':'德指',
     'Hong Kong 50 - Cash':'恒生', 'Crude Oil West Texas - Cash':'WTI原油',
 }
+BIAS_ICONS = {'纳指':'🔵','黄金':'🟡','白银':'⚪','比特币':'🟠',
+              '以太坊':'🟣','德指':'🇩🇪','恒生':'🇭🇰','WTI原油':'🛢️'}
 TF_LABELS = {'15m':'15分钟','1h':'1H','4h':'4H','1d':'日线'}
 
 
@@ -3033,28 +3035,44 @@ def position_lines(w,alerts):
     return rows
 
 
-def market_bias(item,data):
-    """Read this scan's already calculated trend. Never infer a trade from a score."""
+def bias_frames(item,data):
+    """Display only current, closed bars from this scan's own quoted feed."""
     name=item['name']
     sources=item.get('timeframe_sources',{})
     src=sources.get('4h')
-    failed=('待核实','')
-    if not src or name+' 报价未核实' in data.get('issues',[]):
-        return failed
+    quote=data.get('quote_status',{}).get(name)
+    if (not src or name+' 报价未核实' in data.get('issues',[])
+            or (quote is not None and (not quote.get('verified') or quote.get('source')!=src))):
+        return {}
     ctx=data.get('contexts',{}).get(name+'|'+src,{})
     now=utc(data['scan_utc'])
-
-    def bar_side(tf):
+    frames={}
+    for tf,seconds in SECONDS.items():
         if sources.get(tf)!=src or item.get('session_status',{}).get(tf)!='可用':
-            return None
+            continue
         stamp=item.get('candle_close_utc',{}).get(tf)
-        if not stamp or not 0<=(now-utc(stamp)).total_seconds()<SECONDS[tf]:
-            return None
-        return ctx.get('frames',{}).get(tf)
+        direction=ctx.get('frames',{}).get(tf)
+        if not stamp or direction not in ('Buy','Sell','Flat'):
+            continue
+        try:
+            if 0<=(now-utc(stamp)).total_seconds()<seconds:
+                frames[tf]=direction
+        except (ValueError,TypeError,OverflowError):
+            continue
+    return frames
 
-    four,day,hour,short=(bar_side(t) for t in ('4h','1d','1h','15m'))
+
+def market_bias(item,data,frames=None):
+    """A trend summary is context only. Never infer a trade from a score."""
+    if frames is None:
+        frames=bias_frames(item,data)
+    failed=('待核实','')
+    four,day,hour,short=(frames.get(t) for t in ('4h','1d','1h','15m'))
     if not four or not (day or hour):
         return failed
+    name=item['name']
+    src=item['timeframe_sources']['4h']
+    ctx=data.get('contexts',{}).get(name+'|'+src,{})
     if any(c.get('name')==name and c.get('proxy_source')==src
            for c in data.get('conflicts',[])):
         return '待确认','多空冲突'
@@ -3079,20 +3097,62 @@ def market_bias(item,data):
     return ('偏多' if four=='Buy' else '偏空'),'，'.join(tags)
 
 
+def direction_rows(frames):
+    labels={'Buy':'🟢偏多','Sell':'🔴偏空','Flat':'⚪中立'}
+    def label(tf):
+        return labels.get(frames.get(tf),'待核实')
+    return [f"短线 ｜ 15分钟 {label('15m')} · 1小时 {label('1h')}",
+            f"大趋势 ｜ 4小时 {label('4h')} · 日线 {label('1d')}"]
+
+
+def observation_note(kind,note,frames):
+    """Only for symbols without an entry, candidate or tracked plan in this report."""
+    if kind=='待确认':
+        return {'4H与日线相反':'4小时与日线方向相反，等待确认',
+                '反转未确认':'原趋势减弱，反转未确认',
+                '4H不明确':'4小时中立，大趋势待确认'}.get(note,note or '方向待确认')
+    if kind not in ('偏多','偏空'):
+        return ''
+    counter,move,trade=('Buy','反弹','空') if kind=='偏空' else ('Sell','回调','多')
+    period='和'.join(label for tf,label in (('15m','15分钟'),('1h','1小时')) if frames.get(tf)==counter)
+    if period:
+        return f'{period}{move}，反转未确认，暂无新开{trade}信号'
+    return '日线待核实，仅1小时与4小时同向' if not frames.get('1d') else ''
+
+
 def bias_lines(data,shown):
-    """Summarize instruments not already covered in the detailed report."""
-    groups={'偏多':[], '偏空':[], '震荡':[], '待确认':[], '待核实':[]}
-    icons={'偏多':'🟢','偏空':'🔴','震荡':'⚪','待确认':'🟡','待核实':'⚠️'}
-    seen=set(shown)|set(data.get('ma10_locks',{}))
+    """Separate short-term movements from the trend and from MA10 entry limits."""
+    rows=[]
+    pending=[]
+    conflicts=[]
+    seen=set(shown)
     for item in data.get('assets',[]):
         name=item.get('name')
         if name not in ASSET_LABELS or name in seen:
             continue
         seen.add(name)
-        kind,note=market_bias(item,data)
-        groups[kind].append(ASSET_LABELS[name]+('（'+note+'）' if note else ''))
-    rows=[icons[k]+' '+k+' ｜ '+'、'.join(names) for k,names in groups.items() if names]
-    return ['','🧭 方向参考 · 仅观察',*rows] if rows else []
+        frames=bias_frames(item,data)
+        kind,note=market_bias(item,data,frames)
+        label=ASSET_LABELS[name]
+        if kind=='待核实':
+            pending.append(label)
+            continue
+        if note=='多空冲突':
+            conflicts.append(label+'（多空冲突）')
+            continue
+        lock=data.get('ma10_locks',{}).get(name)
+        limit={'Buy':' ｜ 🔒 仅做多','Sell':' ｜ 🔒 仅做空'}.get(lock,'')
+        rows.extend(['',BIAS_ICONS.get(label,'▪️')+' '+label+limit,*direction_rows(frames)])
+        caution=observation_note(kind,note,frames)
+        if caution:
+            rows.append('⚠️ '+caution)
+    if conflicts or pending:
+        rows.append('')
+    if conflicts:
+        rows.append('🟡 待确认 ｜ '+'、'.join(conflicts))
+    if pending:
+        rows.append('⚠️ 待核实 ｜ '+'、'.join(pending))
+    return ['','🧭 方向参考 · 仅观察（已收盘K线）',*rows] if rows else []
 
 
 def moving_average_lines(data,only=None):
