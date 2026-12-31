@@ -1,6 +1,7 @@
-"""胜利循环 V6.7.1. Research only, with no broker orders or position queries.
+"""胜利循环 V6.7.2. Research only, with no broker orders or position queries.
 
-运行方式与 V6.7.0 相同。短线和大趋势分开显示，沿用原有评分、跟踪和统计。
+运行方式与 V6.7.1 相同。切换行情来源时，只用新来源的已收盘日线重算 MA10 限制。
+日线或报价无法同源核实时，暂停该品种的新计划，继续管理已有计划。
 主模拟至少 10 分。9 分只观察，通过风控时独立记录。形态提醒单独处理。
 reports/latest.json 的 statistics.v67 包含各组净值、分策略及品种统计。
 notification_state.study67.recent 保留最近 64 条结算记录，分组间不可相加。
@@ -58,7 +59,7 @@ def volume_allowed(name,d):
         return False
     return name != 'NZD/USD' and (name not in INDEX_FUTURES or (d.attrs.get('futures',False) or d.attrs.get('etf',False)))
 
-VERSION = "V6.7.1"
+VERSION = "V6.7.2"
 TF = {'15m': 900, '1h': 3600, '1d': 86400}
 SECONDS = {'15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
 PUSH_MIN_SCORE = 9  # Inclusive final score for the scheduled report.
@@ -1477,7 +1478,7 @@ def adjust_ma200(w,snapshot):
                               and not w.get('conflict')))
 
 
-def ma10_direction(state,name,src,bars,q,now):
+def ma10_direction(state,name,src,bars,q,now,*,live=False):
     """A confirmed crossing on session D1 restricts D2, then optionally D3.
 
     Only a completed daily bar can advance the clock. A D2 recross cancels
@@ -1486,30 +1487,42 @@ def ma10_direction(state,name,src,bars,q,now):
     now=utc(now)
     records=state.setdefault('ma10_days',{})
     rec=records.get(name)
-    if rec and rec.get('rule')!='close-confirmed-2':
-        rec=None
+    # A cash CFD and futures can have different closes. Never compare their
+    # timestamps or consult the former feed's lock, even if daily bars are missing.
+    if (not isinstance(rec,dict) or rec.get('rule')!='close-confirmed-2'
+            or rec.get('source')!=src):
         records.pop(name,None)
+        rec=None
     def valid_direction():
         return rec.get('direction') if rec and rec['start']<=now.timestamp()<rec['until'] else None
 
     d=bars.get('1d')
-    if d is None or len(d)<10:
-        return valid_direction()
-    # A secondary proxy without a daily bar inherits the symbol's confirmed lock.
+    if not src or (q and q.get('source',src)!=src):
+        return None
+    if d is None:
+        # Replays can supply just the new intraday bars between daily closes.
+        # The live gate separately requires a verified, current daily series.
+        return None if live else valid_direction()
+    if len(d)<10 or d.attrs.get('proxy_source',None if live else src)!=src:
+        return None
     day=pd.Timedelta(days=1)
     end=d.index.searchsorted(now-day,side='right')
     if end<10:
-        return valid_direction()
+        return None
     latest=int((d.index[end-1]+day).timestamp())
     if rec and latest<rec['start']:
-        return valid_direction()
-    if rec and rec['source']==src and rec['start']==latest:
-        return valid_direction()
+        return None
+    if rec and rec['start']==latest:
+        # A provider can correct a candle without changing its close time.
+        if not live or (rec.get('close')==float(d.close.iloc[end-1]) and
+                        rec.get('ma10')==math.fsum(d.close.iloc[end-10:end])/10):
+            return valid_direction()
+        rec=None
     begin=9
     phase=0
     direction=None
     crossing=None
-    if rec and rec['source']==src:
+    if rec:
         where=d.index.searchsorted(utc(pd.Timestamp(rec['start'],unit='s',tz='UTC'))-day)
         if where<end and int((d.index[where]+day).timestamp())==rec['start']:
             begin=max(begin,where+1)
@@ -1565,6 +1578,33 @@ def ma10_direction(state,name,src,bars,q,now):
              ma10=ma if math.isfinite(ma) else None,close=price if math.isfinite(price) else None)
     records[name]=rec
     return valid_direction()
+
+
+def check_ma10(state,out,name,src,bars,q,now,live,verified):
+    """Record the basis used for the entry gate and for this scan's report."""
+    previous=state.get('ma10_days',{}).get(name)
+    old_source=previous.get('source') if isinstance(previous,dict) else None
+    lock=ma10_direction(state,name,src,bars,q,now,live=live)
+    rec=state['ma10_days'].get(name)
+    daily=bars.get('1d')
+    valid=bool(rec and rec['source']==src and rec.get('direction')==lock
+               and rec['start']<=utc(now).timestamp()<rec['until']
+               and rec.get('close') and rec.get('ma10'))
+    if live:
+        valid=bool(valid and verified and q and q.get('source')==src
+                   and daily is not None and len(daily)>=10
+                   and fresh_bar(daily,'1d',now)
+                   and int((daily.index[-1]+pd.Timedelta(days=1)).timestamp())==rec['start']
+                   and all(d.attrs.get('proxy_source')==src for d in bars.values() if d is not None))
+    check=dict(source=src,verified=valid,source_changed=bool(old_source and old_source!=src))
+    if valid:
+        check.update(close_utc=iso(pd.Timestamp(rec['start'],unit='s',tz='UTC')),
+                     close=rec['close'],ma10=rec['ma10'],phase=rec['phase'],direction=lock)
+    out.setdefault('ma10_checks',{})[name]=check
+    out['ma10_locks'].pop(name,None)
+    if valid and lock:
+        out['ma10_locks'][name]=lock
+    return lock if valid else None
 
 
 def new_state(previous=None):
@@ -2533,9 +2573,7 @@ def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None
     ma200=ma200_snapshot(bars,q,now)
     if '15m' in bars and not exit_only:
         out['ma200_15m'][name]=dict(source=src,**ma200) if ma200 else None
-    lock=None if exit_only else ma10_direction(state,name,src,bars,q,now)
-    if lock:
-        out['ma10_locks'][name]=lock
+    lock=None if exit_only else check_ma10(state,out,name,src,bars,q,now,live,verified)
     ctx=trend_context(bars,now,state['contexts'].get(prefix))
     state['contexts'][prefix]=ctx
     out['contexts'][prefix]=ctx
@@ -2551,6 +2589,9 @@ def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None
         block='仅跟踪旧来源'
     if block and not exit_only and block not in out['blocks']:
         out['blocks'].append(block)
+    if live and not exit_only and not out['ma10_checks'][name]['verified']:
+        # Local to this asset. Existing stops, exits and paper trades still update.
+        block=block or 'MA10 同源数据待核实'
     if ten is None:
         ten=ten_at(name,bars.get('15m'),now) if (seeds or old or paper_old or controls) and not block else TEN_UNKNOWN
     ctx['ten_day']=ten
@@ -2674,8 +2715,16 @@ def process(name,src,bars,now,state,out,quote_fn,only=None,live=False,seeds=None
 def finalize(out):
     state=out['notification_state']
     stamp=utc(out['scan_utc']).timestamp()
-    out['ma10_locks']={name:rec['direction'] for name,rec in state.get('ma10_days',{}).items()
-                       if rec.get('rule')=='close-confirmed-2' and rec.get('direction') and rec['start']<=stamp<rec['until']}
+    # Never recreate a lock from saved state when this scan has not verified it.
+    for name,direction in list(out['ma10_locks'].items()):
+        check=out.get('ma10_checks',{}).get(name,{})
+        rec=state.get('ma10_days',{}).get(name,{})
+        if not (check.get('verified') and rec.get('source')==check['source']
+                and check.get('direction')==direction==rec.get('direction')
+                and rec['start']<=stamp<rec['until']):
+            del out['ma10_locks'][name]
+            if check:
+                check.update(verified=False,direction=None)
     state['active_boll']=out['active_boll']
     state['issue_keys']=sorted(set(out['issues']))
     settle_study(state,study_exits(out))
@@ -2882,7 +2931,8 @@ def scan(previous=None):
         watches=out['watch_candidates'][offset:]
         item['watch']=watches[0] if watches else None
         ready=out.get('quote_status',{}).get(name,{})
-        item['eligibility']=('行情待核实' if unavailable or not ready.get('complete') or not ready.get('verified')
+        ma10_ok=out.get('ma10_checks',{}).get(name,{}).get('verified',False)
+        item['eligibility']=('行情待核实' if unavailable or not ready.get('complete') or not ready.get('verified') or not ma10_ok
                 else 'OANDA独立模拟' if primary.startswith('OANDA ')
                 else '仅观察' if ' etf ' in primary or ' twelve ' in primary
                 else '主模拟')
@@ -3158,22 +3208,34 @@ def bias_lines(data,shown):
 def moving_average_lines(data,only=None):
     rows=[]
     limits=data.get('ma10_locks',{})
+    checks=data.get('ma10_checks',{})
     snapshots=data.get('ma200_15m',{})
-    for name in dict.fromkeys([*limits,*snapshots]):
+    pending=[]
+    for name in dict.fromkeys([*limits,*snapshots,*checks]):
         if only is not None and name!=only:
             continue
         label=ASSET_LABELS.get(name,name)
-        if name in limits:
-            phase=data.get('notification_state',{}).get('ma10_days',{}).get(name,{}).get('phase')
+        check=checks.get(name,{})
+        if check and not check['verified']:
+            pending.append(label)
+        elif name in limits:
+            phase=check.get('phase')
             phrase=('日线收盘确认上破 MA10，仅做多' if limits[name]=='Buy'
                     else '日线收盘确认跌破 MA10，仅做空')
             if phase in (2,3):
                 phrase+=f'（第{phase}个交易日）'
             rows.append(f'🔒 {label} ｜ {phrase}')
+        elif check.get('source_changed'):
+            rows.append(f'⚪ {label} ｜ 已按新来源重算 MA10，无方向限制')
+        if check.get('verified') and (name in limits or check['source_changed']):
+            feed=check['source'].removesuffix(' proxy').removesuffix(' cfd')
+            rows.append(f"   {feed} · {nz(check['close_utc'])} 收盘 {check['close']:,.2f} · MA10 {check['ma10']:,.2f}")
         snap=snapshots.get(name)
         if snap and snap['buy_delta']:
             side='低于' if snap['pct']<0 else '高于'
             rows.append(f"⚠️ {label} ｜ 当前价格{side}15分钟 MA200 超过2%（{snap['pct']:+.3f}%）")
+    if pending:
+        rows.append('⚠️ MA10 或报价待核实，暂缓新增 ｜ '+'、'.join(pending))
     return rows
 
 
