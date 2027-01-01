@@ -1,6 +1,36 @@
-"""胜利循环 V6.7.2. Research only, with no broker orders or position queries.
+"""胜利循环 V6.8.0. Research only, with no broker orders or position queries.
 
-运行方式与 V6.7.1 相同。切换行情来源时，只用新来源的已收盘日线重算 MA10 限制。
+手机或 iPad 升级
+只覆盖仓库根目录的 scanner.py，保留原报告、定时任务和持仓监控。新运行的标题应显示 V6.8.0。
+MA10 只看已收盘日线。收盘确认反向穿越的当天重新计为 Day 1，接下来的 Day 2 限制新计划方向。
+没有反向确认时最多延续至 Day 3。单纯盘中刺穿不翻向。待核实和数据异常汇总只保留在后台。
+
+可选的 CMC MT4 云端行情
+未配置时继续用原有来源。要和 MT4 图表对齐，先向 CMC NZ 确认自己账户的云端只读访问权限、
+行情许可和对应品种。网页版和 MT4 分开，不能假设两边的日线相同。MetaApi 是第三方服务，
+可能收费。代码不会开通该服务，也不读取持仓、下单或修改订单。不要将交易密码写入任何配置。
+报告、运行日志和历史文件可能包含行情，请先确保只有获授权的人能访问。
+
+仅在已有获准的 MetaApi G2 只读连接时使用。验证接口会返回账户资料，程序只核对平台、券商、
+服务器和只读标志，不保存余额或个人资料。使用限制在该账户和所需读取接口的令牌。
+在运行 scanner.py 的工作流步骤中，把下列三项并入该步骤现有的 env，保留原有变量。
+
+    env:
+      VC_CMC_MT4: ${{ secrets.VC_CMC_MT4 }}
+      VC_CMC_ACCOUNT_ID: ${{ secrets.VC_CMC_ACCOUNT_ID }}
+      VC_CMC_TOKEN: ${{ secrets.VC_CMC_TOKEN }}
+
+在仓库的 Settings → Secrets and variables → Actions 里创建同名 Secrets。
+VC_CMC_ACCOUNT_ID 填 MetaApi 的账户资源 ID，VC_CMC_TOKEN 填受限令牌。
+VC_CMC_MT4 填一行 JSON。下面仅示范比特币，务必换成实际区域、MT4 服务器名和品种代码。
+{"region":"new-york","server":"替换为完整服务器名","symbols":{"BTC":"BITCOIN.p"}}
+symbols 支持 NAS100、GOLD、SILVER、BTC、ETH、DE40、HK50、WTI。只填写已核实的合约。
+没有映射或数据不完整的品种沿用备用来源。已有主计划跟踪原来源，防止换价误碰止盈止损。
+CMC MT4 以图表 Bid 为参考，Ask 用于估计点差。仅用已收盘 K 线，报价跳动次数不计作成交量。
+在报告中核对实际行情来源。后台 reports/latest.json 的 cmc_mt4.status 仅表示连接检查结果，
+各品种是否真正选用 MT4 看 assets 内的 proxy_source、timeframe_sources 和 source_attempts。
+
+切换行情来源时，只用新来源的已收盘日线重算 MA10 限制。
 日线或报价无法同源核实时，暂停该品种的新计划，继续管理已有计划。
 主模拟至少 10 分。9 分只观察，通过风控时独立记录。形态提醒单独处理。
 reports/latest.json 的 statistics.v67 包含各组净值、分策略及品种统计。
@@ -15,6 +45,8 @@ python scanner.py             -> reports/latest.json and reports/latest.md
 python scanner.py --help      -> historical replay options
 """
 import argparse
+import re
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 import copy
 import math
@@ -55,11 +87,11 @@ OANDA_COMMODITIES={'Gold - Cash':'XAU_USD','Silver - Cash':'XAG_USD','Crude Oil 
 INDEX_ETFS={'Germany 40 - Cash':['EXS1.DE'], 'US NDAQ 100 - Cash':['QQQ'], 'Hong Kong 50 - Cash':['2800.HK']}
 
 def volume_allowed(name,d):
-    if d.attrs.get('proxy_source','').startswith('OANDA '):
+    if d.attrs.get('proxy_source','').startswith(('OANDA ',CMC_PREFIX)):
         return False
     return name != 'NZD/USD' and (name not in INDEX_FUTURES or (d.attrs.get('futures',False) or d.attrs.get('etf',False)))
 
-VERSION = "V6.7.2"
+VERSION = "V6.8.0"
 TF = {'15m': 900, '1h': 3600, '1d': 86400}
 SECONDS = {'15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
 PUSH_MIN_SCORE = 9  # Inclusive final score for the scheduled report.
@@ -116,7 +148,7 @@ def adjacent(name, tf, before, after, frame):
         while following.weekday()>=5:
             following+=timedelta(days=1)
         return following==b
-    if name in US_STOCKS and not frame.attrs.get('futures') and not frame.attrs.get('proxy_source','').startswith('OANDA '):
+    if name in US_STOCKS and not frame.attrs.get('futures') and not frame.attrs.get('proxy_source','').startswith(('OANDA ',CMC_PREFIX)):
         a, b = (x.tz_convert('America/New_York') for x in (before,after))
         day = a.date()+timedelta(days=1)
         while day.weekday() >= 5:
@@ -210,6 +242,135 @@ def yahoo(symbol,interval,range_):
         except (ValueError,TypeError,KeyError,IndexError) as e: errors.append(f'{host}: malformed response {e}')
     return None,'; '.join(errors)
 
+# Optional CMC MT4 data through an existing, authorised MetaApi G2 connection.
+# This client has three GET-only routes. Account metadata is used solely to
+# verify server, read-only mode and broker. Never store a raw HTTP response.
+CMC_PREFIX='CMC MT4 '
+CMC_CODES={
+    'NAS100':'US NDAQ 100 - Cash','GOLD':'Gold - Cash','SILVER':'Silver - Cash',
+    'BTC':'Bitcoin (USD)','ETH':'Ethereum (USD)','DE40':'Germany 40 - Cash',
+    'HK50':'Hong Kong 50 - Cash','WTI':'Crude Oil West Texas - Cash'
+}
+
+
+def cmc_read(route,ticker=None,tf=None):
+    region=json.loads(os.environ['VC_CMC_MT4'])['region']
+    account=os.environ['VC_CMC_ACCOUNT_ID'].strip()
+    token=os.environ['VC_CMC_TOKEN'].strip()
+    if (not re.fullmatch('[a-z0-9][a-z0-9-]{0,40}',region)
+            or not re.fullmatch('[A-Za-z0-9_-]{1,80}',account) or not token):
+        raise ValueError('invalid connection')
+    service='mt-client-api-v1'
+    params={}
+    if route=='verify':
+        path='account-information'
+    elif route=='quote':
+        path='symbols/'+quote(ticker,safe='')+'/current-price'
+        params={'keepSubscription':'false'}
+    elif route=='candles' and tf in SECONDS:
+        service='mt-market-data-client-api-v1'
+        path='historical-market-data/symbols/'+quote(ticker,safe='')+'/timeframes/'+tf+'/candles'
+        params={'limit':1000 if tf=='15m' else 400}
+    else:
+        raise ValueError('unknown data route')
+    url=f'https://{service}.{region}.agiliumtrade.ai/users/current/accounts/{account}/{path}'
+    r=requests.get(url,headers={'auth-token':token,'Accept':'application/json'},
+                   params=params,timeout=(3,6),allow_redirects=False)
+    if r.status_code!=200:
+        raise ValueError('data unavailable')
+    return r.json()
+
+
+CMC_ERRORS=(requests.RequestException,ValueError,KeyError,TypeError,AttributeError,OverflowError)
+
+
+@lru_cache(maxsize=1)
+def cmc_connection():
+    """Cache only the public symbol map and a coarse status for one scan."""
+    raw=os.getenv('VC_CMC_MT4','').strip()
+    if not raw:
+        return {},'disabled'
+    try:
+        cfg=json.loads(raw)
+        server=cfg['server'].strip()
+        mapping=cfg['symbols']
+        if not (server and isinstance(mapping,dict) and mapping and os.getenv('VC_CMC_TOKEN')
+                and os.getenv('VC_CMC_ACCOUNT_ID')):
+            return {},'configuration'
+        symbols={}
+        for key,sym in mapping.items():
+            if (key not in CMC_CODES or not isinstance(sym,str) or sym in symbols.values()
+                    or not re.fullmatch(r'[a-zA-Z0-9#_][a-zA-Z0-9_. #()+&-]{0,62}',sym) or sym!=sym.strip()):
+                return {},'configuration'
+            symbols[CMC_CODES[key]]=sym
+        info=cmc_read('verify')
+        if (info.get('platform')!='mt4' or info.get('investorMode') is not True
+                or not re.match(r'^CMC\s*Markets\b',info.get('broker',''),flags=re.I)
+                or info.get('server')!=server):
+            return {},'broker/server/read-only check failed'
+        return symbols,'verified'
+    except CMC_ERRORS:
+        return {},'connection or configuration unavailable'
+
+
+def cmc_quote(name,source):
+    """Use the Bid displayed on MT4 charts. Keep Ask for the spread model."""
+    ticker=cmc_connection()[0].get(name)
+    if not ticker or source!=CMC_PREFIX+ticker:
+        return None
+    try:
+        row=cmc_read('quote',ticker)
+        at=pd.Timestamp(row['time'])
+        clock=pd.Timestamp(row['brokerTime'])
+        if (row['symbol']!=ticker or pd.isna(at) or pd.isna(clock)
+                or at.tzinfo is None or clock.tzinfo is not None):
+            return None
+        offset=(clock-utc(at).tz_localize(None)).total_seconds()
+        if abs(offset)>14*3600 or offset%60:
+            return None
+        bid,ask=float(row['bid']),float(row['ask'])
+        q=dict(source=source,price=bid,bid=bid,ask=ask,utc=iso(at),
+               broker_offset_seconds=int(offset),delayed=False)
+        if quote_ok(q,utc()) and entry_spread(q) is not None:
+            return q
+    except CMC_ERRORS:
+        pass
+    return None
+
+
+def cmc_candles(name,ticker,tf,q):
+    """Use native MT4 periods, including its D1 boundary. Never round to UTC midnight."""
+    try:
+        rows=cmc_read('candles',ticker,tf)
+        if not isinstance(rows,list) or not rows or any(r['symbol']!=ticker or r['timeframe']!=tf for r in rows):
+            return None,'instrument or period mismatch'
+        raw=pd.DataFrame(rows)
+        opened=pd.to_datetime(raw['time'],errors='raise')
+        broker=pd.to_datetime(raw['brokerTime'],errors='raise')
+        if (opened.dt.tz is None or broker.dt.tz is not None or opened.isna().any()
+                or broker.isna().any() or opened.duplicated().any()):
+            return None,'invalid candle timestamps'
+        step=pd.Timedelta(seconds=SECONDS[tf])
+        offset=pd.Timedelta(seconds=q['broker_offset_seconds'])
+        asof=min(utc(),utc(q['utc']))
+        # Require the close to be in the past on both the UTC and the broker
+        # clocks. Never count the chart's current D1 bar, even at a DST change.
+        mask=(opened+step<=asof)&(broker+step<=asof.tz_localize(None)+offset)
+        if not mask.any():
+            return None,'no completed candles'
+        df=raw.loc[mask,['open','high','low','close']].copy()
+        df.index=pd.DatetimeIndex(opened[mask])
+        df['volume']=np.nan  # Tick counts are not exchange-traded volume.
+        frame=clean(df,SECONDS[tf],asof)
+        if frame is None or len(frame)!=len(df):
+            return None,'invalid candles'
+        if tf=='1d' and not name.startswith(('Bitcoin','Ethereum')):
+            frame.attrs['daily_sessions']=timezone(offset.to_pytimedelta())
+        return frame,None
+    except CMC_ERRORS:
+        return None,'MT4 candles unavailable'
+
+
 def oanda_index(name,tf):
     # Optional authorized read-only CFD feed. Tick counts are NOT futures volume.
     token=os.getenv('OANDA_API_TOKEN')
@@ -262,7 +423,7 @@ def aggregate_4h(hourly, name=None):
     if hourly is None or hourly.empty:return None
     # UTC 4h buckets; accept only four strictly consecutive hourly candles.
     groups=[]
-    if not hourly.attrs.get('futures') and name in US_STOCKS and not hourly.attrs.get('proxy_source','').startswith('OANDA '):
+    if not hourly.attrs.get('futures') and name in US_STOCKS and not hourly.attrs.get('proxy_source','').startswith(('OANDA ',CMC_PREFIX)):
         local=hourly.index.tz_convert('America/New_York')
         # Only full 09:30–13:30 regular-session blocks; discard partial session tail.
         mask=(local.hour*60+local.minute>=570)&(local.hour*60+local.minute<810)
@@ -295,6 +456,7 @@ def oanda_quote(source):
     except (requests.RequestException,ValueError,KeyError,IndexError,TypeError):return None,'OANDA pricing request or parse failure'
 
 def latest_quote(name, symbol, source):
+    if source.startswith(CMC_PREFIX):return cmc_quote(name,source)
     if source.startswith('OANDA '):return oanda_quote(source)[0]
     # Same instrument and provider as signal. Never mix cash, futures or ETF prices.
     try:
@@ -1478,18 +1640,21 @@ def adjust_ma200(w,snapshot):
                               and not w.get('conflict')))
 
 
+MA10_RULE = "confirmed-reversal-3"
+
+
 def ma10_direction(state,name,src,bars,q,now,*,live=False):
     """A confirmed crossing on session D1 restricts D2, then optionally D3.
 
-    Only a completed daily bar can advance the clock. A D2 recross cancels
-    the restriction for D3, never starts the opposite one. D3 is consumed.
+    A confirmed reversal on D2 or D3 is itself a new D1. Same-side wicks
+    cannot keep a restriction alive. Never let an unfinished day flip it.
     """
     now=utc(now)
     records=state.setdefault('ma10_days',{})
     rec=records.get(name)
     # A cash CFD and futures can have different closes. Never compare their
     # timestamps or consult the former feed's lock, even if daily bars are missing.
-    if (not isinstance(rec,dict) or rec.get('rule')!='close-confirmed-2'
+    if (not isinstance(rec,dict) or rec.get('rule')!=MA10_RULE
             or rec.get('source')!=src):
         records.pop(name,None)
         rec=None
@@ -1515,6 +1680,8 @@ def ma10_direction(state,name,src,bars,q,now,*,live=False):
     if rec and rec['start']==latest:
         # A provider can correct a candle without changing its close time.
         if not live or (rec.get('close')==float(d.close.iloc[end-1]) and
+                        rec.get('high')==float(d.high.iloc[end-1]) and
+                        rec.get('low')==float(d.low.iloc[end-1]) and
                         rec.get('ma10')==math.fsum(d.close.iloc[end-10:end])/10):
             return valid_direction()
         rec=None
@@ -1546,19 +1713,19 @@ def ma10_direction(state,name,src,bars,q,now,*,live=False):
         eps=max(1.,ma)*1e-12
         above=price>ma+eps
         below=price<ma-eps
-        if phase==2:
-            reclaimed=(direction=='Sell' and above) or (direction=='Buy' and below)
-            if reclaimed:
+        # Only genuine intraday crossings count. A touch or a gap entirely
+        # beyond the line is not a new D1. Evaluate reversals BEFORE expiry.
+        crossed=('Sell' if below and high[i]>crossing_price+eps else
+                 'Buy' if above and low[i]<crossing_price-eps else None)
+        if crossed and crossed!=direction:
+            direction,phase,crossing=crossed,2,iso(stamp)
+        elif phase==2:
+            if (direction=='Sell' and above) or (direction=='Buy' and below):
                 direction,phase,crossing=None,0,None
             else:
                 phase=3
         elif phase==3:
             direction,phase,crossing=None,0,None
-        elif (high[i]>crossing_price+eps and below) or (low[i]<crossing_price-eps and above):
-            # Touching the line or gapping entirely across it is insufficient.
-            direction='Sell' if below else 'Buy'
-            phase=2
-            crossing=iso(stamp)
     # The next trading session can be separated by a weekend. No intraday
     # price, moving intraday MA, or weekend date starts a new phase.
     until=d.index[end-1]+day
@@ -1573,8 +1740,10 @@ def ma10_direction(state,name,src,bars,q,now,*,live=False):
             while until.weekday()>=5:
                 until+=day
         until+=day
-    rec=dict(rule='close-confirmed-2',source=src,start=latest,until=int(until.timestamp()),
+    rec=dict(rule=MA10_RULE,source=src,start=latest,until=int(until.timestamp()),
              phase=phase,direction=direction,crossing=crossing,
+             high=float(high[end-1]) if math.isfinite(high[end-1]) else None,
+             low=float(low[end-1]) if math.isfinite(low[end-1]) else None,
              ma10=ma if math.isfinite(ma) else None,close=price if math.isfinite(price) else None)
     records[name]=rec
     return valid_direction()
@@ -1850,7 +2019,7 @@ def begin(w,now,managed=True):
         if field in w:
             trade[field]=copy.deepcopy(w[field])
     hours=SECONDS[w['timeframe']]*TRACK_BARS
-    if w['name'] in US_STOCKS and w['timeframe']=='4h' and ' futures ' not in w['proxy_source'] and not w['proxy_source'].startswith('OANDA '):
+    if w['name'] in US_STOCKS and w['timeframe']=='4h' and ' futures ' not in w['proxy_source'] and not w['proxy_source'].startswith(('OANDA ',CMC_PREFIX)):
         hours=TRACK_BARS*86400
     trade.update(start=iso(now),until=iso(now+pd.Timedelta(seconds=hours)),
                  checked_to=iso(now),last_tick=None,status='新增',tp1_hit=False,
@@ -2236,7 +2405,8 @@ def pair_inputs(name,bars,item,now):
                 and (d.index[-1]-d.index[-2]==step or
                      (tf in ('4h','1d') and adjacent(name,tf,d.index[-2],d.index[-1],d))))
     missing=[tf for tf in PAIR_FRAMES if tf!='1d' and not fresh(tf,frames.get(tf))]
-    if missing and name in PAIR_PROXIES and os.getenv('VC_PAIR_PROXY','1')!='0':
+    if (missing and name in PAIR_PROXIES and os.getenv('VC_PAIR_PROXY','1')!='0'
+            and not item.get('proxy_source','').startswith(CMC_PREFIX)):
         backup=hl_pattern_feed(PAIR_PROXIES[name],now)
         for tf in missing:
             if fresh(tf,backup.get(tf)):
@@ -2740,6 +2910,9 @@ def finalize(out):
 
 def source_options(name,symbol,default):
     """Priority applies to an entire instrument. Never splice different products."""
+    cmc=cmc_connection()[0].get(name)
+    if cmc:
+        yield 'cmc',cmc,CMC_PREFIX+cmc
     cfd=(OANDA_INDEX|OANDA_COMMODITIES).get(name)
     if cfd and os.getenv('OANDA_API_TOKEN') and os.getenv('OANDA_ACCOUNT_ID'):
         yield 'cfd',cfd,'OANDA '+cfd+' cfd proxy'
@@ -2776,11 +2949,19 @@ def fetch_asset(name,symbol,source,preferred=None):
         frames={}
         errors={}
         meta=attempts[label]={}
-        for tf in (('15m','1h','4h','1d') if kind=='cfd' else TF):
+        q=None
+        if kind=='cmc':
+            q=cmc_quote(name,label)
+            if not q:
+                meta.update(errors={'quote':'MT4 bid/ask unavailable or stale'},quote_ok=False)
+                continue
+        for tf in (SECONDS if kind in ('cmc','cfd') else TF):
             if tf!='15m' and time.monotonic()>budget and not preferred:
                 errors[tf]='provider time budget'
                 break
-            if kind=='cfd':
+            if kind=='cmc':
+                df,err=cmc_candles(name,ticker,tf,q)
+            elif kind=='cfd':
                 df,err=oanda_index(name,tf)
             elif kind=='twelve':
                 df,err=twelve_index(name,tf)
@@ -2798,7 +2979,7 @@ def fetch_asset(name,symbol,source,preferred=None):
             frames[tf]=df
         now=utc()
         method='native'
-        if session_status(name,label,frames.get('4h'),'4h',now)!='可用':
+        if kind!='cmc' and session_status(name,label,frames.get('4h'),'4h',now)!='可用':
             agg=aggregate_4h(frames.get('1h'),name)
             original=frames.get('4h')
             if agg is not None and (original is None or
@@ -2814,9 +2995,8 @@ def fetch_asset(name,symbol,source,preferred=None):
         valid={t for t in SECONDS if session_status(name,label,frames.get(t),t,now)=='可用'}
         meta['fresh']=[t for t in SECONDS if t in valid]
         full=len(valid)==len(SECONDS)
-        q=None
         # Validate the price before selecting a source. Stale prices can't authorize a plan.
-        if frames and (full or preferred or '15m' in valid):
+        if kind!='cmc' and frames and (full or preferred or '15m' in valid):
             if kind=='cfd':
                 q,error=oanda_quote(label)
                 if error:
@@ -2830,6 +3010,9 @@ def fetch_asset(name,symbol,source,preferred=None):
             valid_q=checked_cfd(name,label,frames,q,now)
         meta['quote_ok']=valid_q
         ready=full and valid_q and kind not in ('etf','twelve')
+        if kind=='cmc' and not ready and not preferred:
+            # No trading or fallback assembled from fragments of a CMC feed.
+            continue
         rank=(ready,full and valid_q,full,valid_q,len(valid),len(frames))
         if best is None or rank>best:
             best=rank
@@ -2851,11 +3034,15 @@ def fetch_asset(name,symbol,source,preferred=None):
 
 
 def scan(previous=None):
+    cmc_connection.cache_clear()
     now=utc()
     state=new_state(previous)
     if not state['started_utc']:
         state['started_utc']=iso(now)
     out=empty_output(now,state)
+    symbols,status=cmc_connection()
+    if status!='disabled':
+        out['cmc_mt4']={'status':status,'mapped':list(symbols)}
     out['tp1_alerts']=[]
     try:
         floor,slip=os.getenv('VC_COST_BPS'),os.getenv('VC_SLIPPAGE_BPS')
@@ -3149,10 +3336,13 @@ def market_bias(item,data,frames=None):
 
 def direction_rows(frames):
     labels={'Buy':'🟢偏多','Sell':'🔴偏空','Flat':'⚪中立'}
-    def label(tf):
-        return labels.get(frames.get(tf),'待核实')
-    return [f"短线 ｜ 15分钟 {label('15m')} · 1小时 {label('1h')}",
-            f"大趋势 ｜ 4小时 {label('4h')} · 日线 {label('1d')}"]
+    rows=[]
+    for title,periods in [('短线',[('15m','15分钟'),('1h','1小时')]),
+                          ('大趋势',[('4h','4小时'),('1d','日线')])]:
+        parts=[text+' '+labels[frames[tf]] for tf,text in periods if frames.get(tf) in labels]
+        if parts:
+            rows.append(title+' ｜ '+' · '.join(parts))
+    return rows
 
 
 def observation_note(kind,note,frames):
@@ -3167,13 +3357,12 @@ def observation_note(kind,note,frames):
     period='和'.join(label for tf,label in (('15m','15分钟'),('1h','1小时')) if frames.get(tf)==counter)
     if period:
         return f'{period}{move}，反转未确认，暂无新开{trade}信号'
-    return '日线待核实，仅1小时与4小时同向' if not frames.get('1d') else ''
+    return '仅1小时与4小时同向' if not frames.get('1d') else ''
 
 
 def bias_lines(data,shown):
     """Separate short-term movements from the trend and from MA10 entry limits."""
     rows=[]
-    pending=[]
     conflicts=[]
     seen=set(shown)
     for item in data.get('assets',[]):
@@ -3185,7 +3374,6 @@ def bias_lines(data,shown):
         kind,note=market_bias(item,data,frames)
         label=ASSET_LABELS[name]
         if kind=='待核实':
-            pending.append(label)
             continue
         if note=='多空冲突':
             conflicts.append(label+'（多空冲突）')
@@ -3196,12 +3384,9 @@ def bias_lines(data,shown):
         caution=observation_note(kind,note,frames)
         if caution:
             rows.append('⚠️ '+caution)
-    if conflicts or pending:
-        rows.append('')
     if conflicts:
+        rows.append('')
         rows.append('🟡 待确认 ｜ '+'、'.join(conflicts))
-    if pending:
-        rows.append('⚠️ 待核实 ｜ '+'、'.join(pending))
     return ['','🧭 方向参考 · 仅观察（已收盘K线）',*rows] if rows else []
 
 
@@ -3210,15 +3395,14 @@ def moving_average_lines(data,only=None):
     limits=data.get('ma10_locks',{})
     checks=data.get('ma10_checks',{})
     snapshots=data.get('ma200_15m',{})
-    pending=[]
     for name in dict.fromkeys([*limits,*snapshots,*checks]):
         if only is not None and name!=only:
             continue
         label=ASSET_LABELS.get(name,name)
         check=checks.get(name,{})
         if check and not check['verified']:
-            pending.append(label)
-        elif name in limits:
+            continue
+        if name in limits:
             phase=check.get('phase')
             phrase=('日线收盘确认上破 MA10，仅做多' if limits[name]=='Buy'
                     else '日线收盘确认跌破 MA10，仅做空')
@@ -3234,8 +3418,6 @@ def moving_average_lines(data,only=None):
         if snap and snap['buy_delta']:
             side='低于' if snap['pct']<0 else '高于'
             rows.append(f"⚠️ {label} ｜ 当前价格{side}15分钟 MA200 超过2%（{snap['pct']:+.3f}%）")
-    if pending:
-        rows.append('⚠️ MA10 或报价待核实，暂缓新增 ｜ '+'、'.join(pending))
     return rows
 
 
@@ -3250,7 +3432,7 @@ def report(data,previous=None):
     news,active=event_lines(data)
     lines.extend(news)
 
-    problems,alerts=issue_summary(data.get('issues',[]))
+    _,alerts=issue_summary(data.get('issues',[]))
     blocks=list(dict.fromkeys(data.get('blocks',[])))
     all_paused=any(e['scope']=='全部8个品种' for e in active)
     if data.get('calendar',{}).get('ok') is False:
@@ -3282,6 +3464,15 @@ def report(data,previous=None):
         lines.extend(['',*reminders])
 
     lines.extend(['',f'📈 推送 ≥{PUSH_MIN_SCORE}分 · 主计划 ≥{MIN_SCORE}分'])
+    # Show the actual source for crypto and mapped instruments. Never imply
+    # that broker verification alone makes every symbol a CMC quote.
+    for prefix,label in [(CMC_PREFIX,'CMC MT4'),('Coinbase ','Coinbase 现货'),('Yahoo Finance ','Yahoo 代理行情')]:
+        if prefix=='Yahoo Finance ' and not data.get('cmc_mt4'):
+            continue
+        names=[ASSET_LABELS.get(a['name'],a['name']) for a in data.get('assets',[])
+               if a.get('eligibility')=='主模拟' and a.get('proxy_source','').startswith(prefix)]
+        if names:
+            lines.append(label+' ｜ '+'、'.join(names))
     for group,label in [('OANDA独立模拟','OANDA 独立模拟行情'),('仅观察','仅观察行情')]:
         names=[ASSET_LABELS.get(a['name'],a['name']) for a in data.get('assets',[]) if a.get('eligibility')==group]
         if names:
@@ -3381,21 +3572,18 @@ def report(data,previous=None):
         lines.extend(rows)
     if any(is_scaled(w) for w in data.get('tracked',[])+data.get('changes',[])):
         lines.append('仅模拟提醒，实际仓位与止损需手动核对。CMC 成交价及费用未核实。')
+    elif any(src.startswith(CMC_PREFIX) for _,src in buckets):
+        lines.append('MT4 按 Bid 估算，实际成交价及费用需自行核对。')
     elif buckets:
         lines.append('参考价来自代理行情，未核实 CMC 成交价及费用。')
     if not buckets:
         if not all_paused and data.get('assets') and all(a.get('eligibility')=='仅观察' for a in data['assets']):
             lines.append('本轮只有观察行情，未建立模拟计划。')
         elif not all_paused and any(a.get('screen_reason')=='行情不完整、过期或休市' for a in data.get('assets',[])):
-            count=sum(a.get('screen_reason')!='行情不完整、过期或休市' for a in data['assets'])
-            lines.append(f"行情可核实 {count}/{len(data['assets'])} 个品种，未产生新计划。")
+            lines.append('本轮未产生新计划。')
         else:
             lines.append(('本轮暂停新增信号。' if all_paused else '暂无符合条件的交易机会。')+'暂无可用止盈止损点位。')
     lines.extend(bias_lines(data,{name for name,_ in buckets}))
-    if problems:
-        lines.extend(['','⚠️ 数据异常 ｜ '+'、'.join(problems)])
-    elif previous and issue_summary(previous.get('issue_keys',[]))[0]:
-        lines.extend(['','数据已恢复。'])
     lines.extend(study_lines(data))
     return '\n'.join(lines)+'\n'
 
@@ -3558,8 +3746,8 @@ def backtest(frame,name,source='CSV',cost_bps=None,start=None,calendar=None,ten_
              price_scoring=True,managed=True,slippage_bps=None,comparison_ledger=None):
     """Replay closed 15m candles; compare independent, non-overlapping portfolios."""
     costs=cost_model(name,cost_bps,slippage_bps)
-    if source.startswith('OANDA '):
-        raise ValueError('单价CSV无法验证OANDA买卖价，请使用明确的历史代理标签')
+    if source.startswith(('OANDA ',CMC_PREFIX)):
+        raise ValueError('单价CSV无法验证券商买卖价，请使用明确的历史代理标签')
     if len(frame)<61 or any((x.value//10**9)%900 for x in frame.index):
         raise ValueError('请提供对齐到15分钟的已收盘K线')
     if name in US_STOCKS and 'futures' not in source.lower():
