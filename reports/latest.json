@@ -2,7 +2,7 @@
   "version": "V6.7.2",
   "min_score": 10,
   "push_min_score": 9,
-  "scan_utc": "2027-01-01T00:31:25.698933Z",
+  "scan_utc": "2027-01-01T00:46:08.118668Z",
   "timezone": "UTC",
   "type": "public_proxy_research_only",
   "cmc_quotes_verified": false,
@@ -92,7 +92,7 @@
         "Yahoo Finance NQ=F futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1965,
+            "15m": 1964,
             "1h": 2859,
             "1d": 128,
             "4h": 620
@@ -106,7 +106,7 @@
         "Yahoo Finance MNQ=F futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1964,
+            "15m": 1963,
             "1h": 2859,
             "1d": 128,
             "4h": 621
@@ -253,7 +253,7 @@
         "Yahoo Finance COMEX gold futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1964,
+            "15m": 1963,
             "1h": 2861,
             "1d": 128,
             "4h": 623
@@ -372,7 +372,7 @@
         "Yahoo Finance COMEX silver futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1964,
+            "15m": 1963,
             "1h": 2858,
             "1d": 128,
             "4h": 622
@@ -418,24 +418,24 @@
         "1d": true
       },
       "candle_close_utc": {
-        "15m": "2027-01-01T00:30:00Z",
+        "15m": "2027-01-01T00:45:00Z",
         "1h": "2027-01-01T00:00:00Z",
         "4h": "2027-01-01T00:00:00Z",
         "1d": "2027-01-01T00:00:00Z"
       },
-      "last_complete_candle_utc": "2027-01-01T00:30:00Z",
+      "last_complete_candle_utc": "2027-01-01T00:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 49392.51,
-          "ema20": 49363.741550671024,
-          "ema50": 49632.11990172121,
-          "rsi14": 48.85379030903221,
-          "atr14": 172.4187116649569,
-          "support20": 49064.71,
+          "close": 49164.76,
+          "ema20": 49344.79092679759,
+          "ema50": 49613.792062438035,
+          "rsi14": 40.11264125437039,
+          "atr14": 177.96166083174546,
+          "support20": 49088.75,
           "resistance20": 49656.21,
           "bars": 1193,
-          "adx14": 24.882366869528894
+          "adx14": 24.204102819809428
         },
         "1h": {
           "close": 49315.76,
@@ -525,24 +525,24 @@
         "1d": true
       },
       "candle_close_utc": {
-        "15m": "2027-01-01T00:30:00Z",
+        "15m": "2027-01-01T00:45:00Z",
         "1h": "2027-01-01T00:00:00Z",
         "4h": "2027-01-01T00:00:00Z",
         "1d": "2027-01-01T00:00:00Z"
       },
-      "last_complete_candle_utc": "2027-01-01T00:30:00Z",
+      "last_complete_candle_utc": "2027-01-01T00:45:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 1599.45,
-          "ema20": 1596.4191545486926,
-          "ema50": 1601.8576161038682,
-          "rsi14": 52.86716576338066,
-          "atr14": 6.234270177260006,
-          "support20": 1578.29,
+          "close": 1595.12,
+          "ema20": 1596.2954255440552,
+          "ema50": 1601.5933958645007,
+          "rsi14": 47.820728327593244,
+          "atr14": 6.200393736027149,
+          "support20": 1579.83,
           "resistance20": 1611.46,
           "bars": 1193,
-          "adx14": 22.5556059306658
+          "adx14": 21.061102802551105
         },
         "1h": {
           "close": 1597.38,
@@ -991,7 +991,7 @@
         "Yahoo Finance NYMEX WTI futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1965,
+            "15m": 1964,
             "1h": 2859,
             "1d": 128,
             "4h": 621
@@ -1089,7 +1089,7 @@
     "Bitcoin (USD)|Coinbase BTC-USD spot": {
       "direction": null,
       "frames": {
-        "15m": "Flat",
+        "15m": "Sell",
         "1h": "Flat",
         "4h": "Flat",
         "1d": "Flat"
@@ -1105,12 +1105,12 @@
     "Ethereum (USD)|Coinbase ETH-USD spot": {
       "direction": null,
       "frames": {
-        "15m": "Flat",
+        "15m": "Sell",
         "1h": "Flat",
         "4h": "Buy",
         "1d": "Flat"
       },
-      "status": "方向证据不足",
+      "status": "周期分歧或震荡",
       "reversal": false,
       "anchor": "Buy",
       "anchor_utc": "2026-12-31T15:46:00.907053Z",
@@ -1224,7 +1224,7 @@
       "Bitcoin (USD)|Coinbase BTC-USD spot": {
         "direction": null,
         "frames": {
-          "15m": "Flat",
+          "15m": "Sell",
           "1h": "Flat",
           "4h": "Flat",
           "1d": "Flat"
@@ -1240,12 +1240,12 @@
       "Ethereum (USD)|Coinbase ETH-USD spot": {
         "direction": null,
         "frames": {
-          "15m": "Flat",
+          "15m": "Sell",
           "1h": "Flat",
           "4h": "Buy",
           "1d": "Flat"
         },
-        "status": "方向证据不足",
+        "status": "周期分歧或震荡",
         "reversal": false,
         "anchor": "Buy",
         "anchor_utc": "2026-12-31T15:46:00.907053Z",
@@ -1494,27 +1494,27 @@
       }
     },
     "pair_last_close": {
-      "US NDAQ 100 - Cash|15m": "2027-01-01T00:30:00Z",
+      "US NDAQ 100 - Cash|15m": "2027-01-01T00:45:00Z",
       "US NDAQ 100 - Cash|30m": "2027-01-01T00:30:00Z",
       "US NDAQ 100 - Cash|1h": "2027-01-01T00:00:00Z",
       "US NDAQ 100 - Cash|4h": "2027-01-01T00:00:00Z",
       "US NDAQ 100 - Cash|1d": "2027-01-01T00:00:00Z",
-      "Gold - Cash|15m": "2027-01-01T00:30:00Z",
+      "Gold - Cash|15m": "2027-01-01T00:45:00Z",
       "Gold - Cash|30m": "2027-01-01T00:30:00Z",
       "Gold - Cash|1h": "2027-01-01T00:00:00Z",
       "Gold - Cash|4h": "2027-01-01T00:00:00Z",
       "Gold - Cash|1d": "2027-01-01T00:00:00Z",
-      "Silver - Cash|15m": "2027-01-01T00:30:00Z",
+      "Silver - Cash|15m": "2027-01-01T00:45:00Z",
       "Silver - Cash|30m": "2027-01-01T00:30:00Z",
       "Silver - Cash|1h": "2027-01-01T00:00:00Z",
       "Silver - Cash|4h": "2027-01-01T00:00:00Z",
       "Silver - Cash|1d": "2027-01-01T00:00:00Z",
-      "Bitcoin (USD)|15m": "2027-01-01T00:30:00Z",
+      "Bitcoin (USD)|15m": "2027-01-01T00:45:00Z",
       "Bitcoin (USD)|30m": "2027-01-01T00:30:00Z",
       "Bitcoin (USD)|1h": "2027-01-01T00:00:00Z",
       "Bitcoin (USD)|4h": "2027-01-01T00:00:00Z",
       "Bitcoin (USD)|1d": "2027-01-01T00:00:00Z",
-      "Ethereum (USD)|15m": "2027-01-01T00:30:00Z",
+      "Ethereum (USD)|15m": "2027-01-01T00:45:00Z",
       "Ethereum (USD)|30m": "2027-01-01T00:30:00Z",
       "Ethereum (USD)|1h": "2027-01-01T00:00:00Z",
       "Ethereum (USD)|4h": "2027-01-01T00:00:00Z",
@@ -1529,7 +1529,7 @@
       "Hong Kong 50 - Cash|1h": "2026-12-31T04:00:00Z",
       "Hong Kong 50 - Cash|4h": "2026-12-31T04:00:00Z",
       "Hong Kong 50 - Cash|1d": "2027-01-01T00:00:00Z",
-      "Crude Oil West Texas - Cash|15m": "2027-01-01T00:30:00Z",
+      "Crude Oil West Texas - Cash|15m": "2027-01-01T00:45:00Z",
       "Crude Oil West Texas - Cash|30m": "2027-01-01T00:30:00Z",
       "Crude Oil West Texas - Cash|1h": "2027-01-01T00:00:00Z",
       "Crude Oil West Texas - Cash|4h": "2027-01-01T00:00:00Z",
@@ -1688,19 +1688,19 @@
     "Bitcoin (USD)": {
       "source": "Coinbase BTC-USD spot",
       "timeframe": "15m",
-      "ma200": 49428.93055,
-      "price": 49398.52,
-      "quote_utc": "2027-01-01T00:31:16.008519202+00:00",
-      "pct": -0.0615237871,
+      "ma200": 49434.50505,
+      "price": 49176.66,
+      "quote_utc": "2027-01-01T00:45:58.663622418+00:00",
+      "pct": -0.5215892214,
       "buy_delta": 0
     },
     "Ethereum (USD)": {
       "source": "Coinbase ETH-USD spot",
       "timeframe": "15m",
-      "ma200": 1591.8424499999999,
-      "price": 1599.41,
-      "quote_utc": "2027-01-01T00:31:18.031851623+00:00",
-      "pct": 0.4753956649,
+      "ma200": 1592.1407000000002,
+      "price": 1595.4,
+      "quote_utc": "2027-01-01T00:45:58.861860289+00:00",
+      "pct": 0.2047118072,
       "buy_delta": 0
     },
     "Germany 40 - Cash": null,
@@ -1787,13 +1787,13 @@
     "Bitcoin (USD)": {
       "source": "Coinbase BTC-USD spot",
       "verified": true,
-      "quote_utc": "2027-01-01T00:31:16.008519202+00:00",
+      "quote_utc": "2027-01-01T00:45:58.663622418+00:00",
       "complete": true
     },
     "Ethereum (USD)": {
       "source": "Coinbase ETH-USD spot",
       "verified": true,
-      "quote_utc": "2027-01-01T00:31:18.031851623+00:00",
+      "quote_utc": "2027-01-01T00:45:58.861860289+00:00",
       "complete": true
     },
     "Germany 40 - Cash": {
