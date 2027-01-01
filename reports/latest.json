@@ -2,7 +2,7 @@
   "version": "V6.7.2",
   "min_score": 10,
   "push_min_score": 9,
-  "scan_utc": "2027-01-01T04:01:59.613093Z",
+  "scan_utc": "2027-01-01T04:16:20.396592Z",
   "timezone": "UTC",
   "type": "public_proxy_research_only",
   "cmc_quotes_verified": false,
@@ -10,7 +10,7 @@
   "assets": [
     {
       "name": "US NDAQ 100 - Cash",
-      "proxy_source": "Yahoo Finance NQ=F futures proxy",
+      "proxy_source": "OANDA NAS100_USD cfd proxy",
       "currency": null,
       "timeframes": {
         "15m": true,
@@ -19,78 +19,79 @@
         "1d": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-31T21:45:00Z",
-        "1h": "2026-12-31T21:00:00Z",
-        "4h": "2026-12-31T20:00:00Z",
-        "1d": "2026-12-31T05:00:00Z"
+        "15m": "2026-12-31T22:00:00Z",
+        "1h": "2026-12-31T22:00:00Z",
+        "4h": "2027-01-01T00:00:00Z",
+        "1d": "2027-01-01T00:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-31T21:45:00Z",
+      "last_complete_candle_utc": "2027-01-01T00:00:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 27470.0,
-          "ema20": 27452.391188877224,
-          "ema50": 27524.022610756445,
-          "rsi14": 50.645909222636845,
-          "atr14": 58.49840870402523,
-          "support20": 27267.0,
-          "resistance20": 27533.75,
-          "bars": 1951,
-          "adx14": 29.0594490514176
+          "close": 27244.2,
+          "ema20": 27222.036140675496,
+          "ema50": 27289.528323240684,
+          "rsi14": 51.50997132823855,
+          "atr14": 55.459775228757785,
+          "support20": 27034.2,
+          "resistance20": 27299.6,
+          "bars": 1300,
+          "adx14": 27.186028563225005
         },
         "1h": {
-          "close": 27491.25,
-          "ema20": 27607.38768341066,
-          "ema50": 27785.964583585683,
-          "rsi14": 37.670994210164885,
-          "atr14": 109.73729108071134,
-          "support20": 27267.0,
-          "resistance20": 27884.0,
-          "bars": 2915,
-          "adx14": 29.397490582854335
+          "close": 27244.2,
+          "ema20": 27362.052776437577,
+          "ema50": 27540.694437051392,
+          "rsi14": 36.80111315324482,
+          "atr14": 104.65064678491625,
+          "support20": 27034.2,
+          "resistance20": 27651.2,
+          "bars": 500,
+          "adx14": 28.80314165092382
         },
         "4h": {
-          "close": 27438.5,
-          "ema20": 27826.008618704105,
-          "ema50": 27660.539779238523,
-          "rsi14": 36.57656473973209,
-          "atr14": 199.8054486605414,
-          "support20": 27449.0,
-          "resistance20": 28262.25,
-          "bars": 632,
-          "adx14": 25.37419077927792
+          "close": 27244.2,
+          "ema20": 27574.47277100062,
+          "ema50": 27544.66669890159,
+          "rsi14": 34.7694950053324,
+          "atr14": 179.87551664974234,
+          "support20": 27034.2,
+          "resistance20": 28023.5,
+          "bars": 500,
+          "adx14": 25.09005054130172
         },
         "1d": {
-          "close": 27819.25,
-          "ema20": 27461.514993729284,
-          "ema50": 27779.5075860842,
-          "rsi14": 53.52419647209718,
-          "atr14": 708.7063323586439,
-          "support20": 25550.0,
-          "resistance20": 28389.5,
-          "bars": 128,
-          "adx14": 16.943053342312428
+          "close": 27244.2,
+          "ema20": 27377.529225999027,
+          "ema50": 27512.7892389013,
+          "rsi14": 48.91962402796494,
+          "atr14": 580.9396993874602,
+          "support20": 25533.6,
+          "resistance20": 28134.2,
+          "bars": 500,
+          "adx14": 13.394558610518814
         }
       },
       "watch": null,
       "source_attempts": {
         "OANDA NAS100_USD cfd proxy": {
-          "errors": {
-            "1d": "OANDA HTTP 504"
-          },
+          "errors": {},
           "bars": {
             "15m": 1300,
             "1h": 500,
-            "4h": 108
+            "4h": 500,
+            "1d": 500
           },
-          "h4": "four consecutive H1",
-          "fresh": [],
+          "h4": "native",
+          "fresh": [
+            "1d"
+          ],
           "quote_ok": false
         },
         "Yahoo Finance NQ=F futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1951,
+            "15m": 1950,
             "1h": 2915,
             "1d": 128,
             "4h": 632
@@ -104,7 +105,7 @@
         "Yahoo Finance MNQ=F futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1950,
+            "15m": 1949,
             "1h": 2914,
             "1d": 128,
             "4h": 632
@@ -145,18 +146,18 @@
         }
       },
       "timeframe_sources": {
-        "15m": "Yahoo Finance NQ=F futures proxy",
-        "1h": "Yahoo Finance NQ=F futures proxy",
-        "4h": "Yahoo Finance NQ=F futures proxy",
-        "1d": "Yahoo Finance NQ=F futures proxy"
+        "15m": "OANDA NAS100_USD cfd proxy",
+        "1h": "OANDA NAS100_USD cfd proxy",
+        "4h": "OANDA NAS100_USD cfd proxy",
+        "1d": "OANDA NAS100_USD cfd proxy"
       },
-      "h4_method": "four consecutive H1",
+      "h4_method": "native",
       "pattern_sources": {
         "15m": "Hyperliquid xyz:XYZ100",
         "30m": "Hyperliquid xyz:XYZ100",
         "1h": "Hyperliquid xyz:XYZ100",
         "4h": "Hyperliquid xyz:XYZ100",
-        "1d": "Yahoo Finance NQ=F futures proxy"
+        "1d": "OANDA NAS100_USD cfd proxy"
       },
       "session_status": {
         "15m": "K线过期、未收盘或休市",
@@ -169,7 +170,7 @@
     },
     {
       "name": "Gold - Cash",
-      "proxy_source": "Yahoo Finance COMEX gold futures proxy",
+      "proxy_source": "OANDA XAU_USD cfd proxy",
       "currency": null,
       "timeframes": {
         "15m": true,
@@ -178,78 +179,79 @@
         "1d": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-31T21:45:00Z",
-        "1h": "2026-12-31T21:00:00Z",
-        "4h": "2026-12-31T20:00:00Z",
-        "1d": "2026-12-31T05:00:00Z"
+        "15m": "2026-12-31T22:00:00Z",
+        "1h": "2026-12-31T22:00:00Z",
+        "4h": "2027-01-01T00:00:00Z",
+        "1d": "2027-01-01T00:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-31T21:45:00Z",
+      "last_complete_candle_utc": "2027-01-01T00:00:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 3589.800048828125,
-          "ema20": 3587.7845795913317,
-          "ema50": 3582.691300381567,
-          "rsi14": 54.322376902352595,
-          "atr14": 6.028911903593041,
-          "support20": 3581.89990234375,
-          "resistance20": 3601.199951171875,
-          "bars": 1950,
-          "adx14": 18.69271633834828
+          "close": 3578.07,
+          "ema20": 3575.961041931138,
+          "ema50": 3571.2435004459035,
+          "rsi14": 54.80841249840149,
+          "atr14": 5.88069329316373,
+          "support20": 3569.74,
+          "resistance20": 3589.135,
+          "bars": 1300,
+          "adx14": 18.22316735484618
         },
         "1h": {
-          "close": 3583.699951171875,
-          "ema20": 3576.627445308614,
-          "ema50": 3574.3318271626167,
-          "rsi14": 55.19007713997848,
-          "atr14": 15.197741645842967,
-          "support20": 3519.39990234375,
-          "resistance20": 3606.0,
-          "bars": 2918,
-          "adx14": 23.841477027955065
+          "close": 3578.07,
+          "ema20": 3566.3866642188354,
+          "ema50": 3563.694026449383,
+          "rsi14": 57.968836609019824,
+          "atr14": 14.56011994244486,
+          "support20": 3509.155,
+          "resistance20": 3594.11,
+          "bars": 500,
+          "adx14": 23.872728768476183
         },
         "4h": {
-          "close": 3588.300048828125,
-          "ema20": 3584.953411379298,
-          "ema50": 3621.7360605795707,
-          "rsi14": 48.57761589387225,
-          "atr14": 32.130541800504545,
-          "support20": 3519.39990234375,
-          "resistance20": 3657.199951171875,
-          "bars": 635,
-          "adx14": 21.586771176742552
+          "close": 3578.07,
+          "ema20": 3569.045295835691,
+          "ema50": 3596.9758287292725,
+          "rsi14": 50.8182606401591,
+          "atr14": 27.6815324377095,
+          "support20": 3509.155,
+          "resistance20": 3624.19,
+          "bars": 500,
+          "adx14": 23.431613706986887
         },
         "1d": {
-          "close": 3533.60009765625,
-          "ema20": 3667.6456826764233,
-          "ema50": 3804.8225712207536,
-          "rsi14": 35.83718716391551,
-          "atr14": 91.72423383895163,
-          "support20": 3550.199951171875,
-          "resistance20": 3881.199951171875,
-          "bars": 128,
-          "adx14": 25.46853474748118
+          "close": 3578.07,
+          "ema20": 3636.8702980094426,
+          "ema50": 3745.533060674575,
+          "rsi14": 41.92481121494618,
+          "atr14": 74.44102199305308,
+          "support20": 3513.67,
+          "resistance20": 3854.375,
+          "bars": 500,
+          "adx14": 32.95074665830192
         }
       },
       "watch": null,
       "source_attempts": {
         "OANDA XAU_USD cfd proxy": {
-          "errors": {
-            "1d": "OANDA HTTP 504"
-          },
+          "errors": {},
           "bars": {
             "15m": 1300,
             "1h": 500,
-            "4h": 500
+            "4h": 500,
+            "1d": 500
           },
           "h4": "native",
-          "fresh": [],
+          "fresh": [
+            "1d"
+          ],
           "quote_ok": false
         },
         "Yahoo Finance COMEX gold futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1950,
+            "15m": 1949,
             "1h": 2918,
             "1d": 128,
             "4h": 635
@@ -262,18 +264,18 @@
         }
       },
       "timeframe_sources": {
-        "15m": "Yahoo Finance COMEX gold futures proxy",
-        "1h": "Yahoo Finance COMEX gold futures proxy",
-        "4h": "Yahoo Finance COMEX gold futures proxy",
-        "1d": "Yahoo Finance COMEX gold futures proxy"
+        "15m": "OANDA XAU_USD cfd proxy",
+        "1h": "OANDA XAU_USD cfd proxy",
+        "4h": "OANDA XAU_USD cfd proxy",
+        "1d": "OANDA XAU_USD cfd proxy"
       },
-      "h4_method": "four consecutive H1",
+      "h4_method": "native",
       "pattern_sources": {
         "15m": "Hyperliquid xyz:GOLD",
         "30m": "Hyperliquid xyz:GOLD",
         "1h": "Hyperliquid xyz:GOLD",
         "4h": "Hyperliquid xyz:GOLD",
-        "1d": "Yahoo Finance COMEX gold futures proxy"
+        "1d": "OANDA XAU_USD cfd proxy"
       },
       "session_status": {
         "15m": "K线过期、未收盘或休市",
@@ -367,7 +369,7 @@
         "Yahoo Finance COMEX silver futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1950,
+            "15m": 1949,
             "1h": 2916,
             "1d": 128,
             "4h": 634
@@ -413,41 +415,41 @@
         "1d": true
       },
       "candle_close_utc": {
-        "15m": "2027-01-01T04:00:00Z",
+        "15m": "2027-01-01T04:15:00Z",
         "1h": "2027-01-01T04:00:00Z",
         "4h": "2027-01-01T04:00:00Z",
         "1d": "2027-01-01T00:00:00Z"
       },
-      "last_complete_candle_utc": "2027-01-01T04:00:00Z",
+      "last_complete_candle_utc": "2027-01-01T04:15:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 49153.06,
-          "ema20": 49236.02646593713,
-          "ema50": 49441.995476726515,
-          "rsi14": 42.41966282135225,
-          "atr14": 136.71993195403994,
+          "close": 49156.57,
+          "ema20": 49228.459183466926,
+          "ema50": 49430.802320776456,
+          "rsi14": 42.67714686030242,
+          "atr14": 129.17850824303704,
           "support20": 49020.4,
-          "resistance20": 49620.19,
+          "resistance20": 49525.0,
           "bars": 1193,
-          "adx14": 15.402639425203835
+          "adx14": 15.022593006301227
         },
         "1h": {
-          "close": 49152.41,
-          "ema20": 49571.278892205715,
-          "ema50": 49501.8353196865,
-          "rsi14": 41.01214137681505,
-          "atr14": 386.8578210295788,
+          "close": 49153.06,
+          "ema20": 49571.34079696762,
+          "ema50": 49501.86080988258,
+          "rsi14": 41.02188947751849,
+          "atr14": 386.89139245815034,
           "support20": 48800.0,
           "resistance20": 51298.7,
           "bars": 599,
           "adx14": 26.59576527439278
         },
         "4h": {
-          "close": 49152.41,
-          "ema20": 49305.531167612666,
-          "ema50": 48744.7745654279,
-          "rsi14": 49.801939881601335,
+          "close": 49153.06,
+          "ema20": 49305.59307237457,
+          "ema50": 48744.80005562398,
+          "rsi14": 49.80718793926814,
           "atr14": 852.3577963616486,
           "support20": 47640.41,
           "resistance20": 51656.6,
@@ -520,24 +522,24 @@
         "1d": true
       },
       "candle_close_utc": {
-        "15m": "2027-01-01T04:00:00Z",
+        "15m": "2027-01-01T04:15:00Z",
         "1h": "2027-01-01T04:00:00Z",
         "4h": "2027-01-01T04:00:00Z",
         "1d": "2027-01-01T00:00:00Z"
       },
-      "last_complete_candle_utc": "2027-01-01T04:00:00Z",
+      "last_complete_candle_utc": "2027-01-01T04:15:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 1590.85,
-          "ema20": 1592.1065092011086,
-          "ema50": 1597.0204974015908,
-          "rsi14": 46.604945380812985,
-          "atr14": 4.994853432747495,
+          "close": 1589.96,
+          "ema20": 1591.902079753384,
+          "ema50": 1596.7436151505478,
+          "rsi14": 45.28764818902397,
+          "atr14": 4.803078187551241,
           "support20": 1583.56,
-          "resistance20": 1608.4,
+          "resistance20": 1605.02,
           "bars": 1193,
-          "adx14": 17.44509734010111
+          "adx14": 17.545869050313403
         },
         "1h": {
           "close": 1590.85,
@@ -618,7 +620,7 @@
     },
     {
       "name": "Germany 40 - Cash",
-      "proxy_source": "Yahoo Finance ^GDAXI cash proxy",
+      "proxy_source": "OANDA DE30_EUR cfd proxy",
       "currency": null,
       "timeframes": {
         "15m": true,
@@ -627,68 +629,70 @@
         "1d": true
       },
       "candle_close_utc": {
-        "15m": "2026-12-30T16:45:00Z",
-        "1h": "2026-12-30T17:00:00Z",
-        "4h": "2026-12-30T16:00:00Z",
-        "1d": "2026-12-30T16:30:00Z"
+        "15m": "2026-12-30T21:00:00Z",
+        "1h": "2026-12-30T21:00:00Z",
+        "4h": "2026-12-31T00:00:00Z",
+        "1d": "2026-12-31T00:00:00Z"
       },
-      "last_complete_candle_utc": "2026-12-30T17:00:00Z",
+      "last_complete_candle_utc": "2026-12-31T00:00:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 26585.060546875,
-          "ema20": 26580.717653277476,
-          "ema50": 26550.831279600035,
-          "rsi14": 56.9942323053452,
-          "atr14": 8.469990855881283,
-          "support20": 26536.94921875,
-          "resistance20": 26591.830078125,
-          "bars": 681,
-          "adx14": 14.443134822019855
+          "close": 26565.6,
+          "ema20": 26585.951240192568,
+          "ema50": 26601.1721604953,
+          "rsi14": 41.36507921353908,
+          "atr14": 23.426399389628344,
+          "support20": 26536.6,
+          "resistance20": 26692.7,
+          "bars": 1300,
+          "adx14": 31.479580186668205
         },
         "1h": {
-          "close": 26585.060546875,
-          "ema20": 26512.266088294266,
-          "ema50": 26269.480984784823,
-          "rsi14": 69.81168721246316,
-          "atr14": 45.003176448905194,
-          "support20": 26371.060546875,
-          "resistance20": 26648.69921875,
-          "bars": 1159,
-          "adx14": 52.78912139504348
+          "close": 26565.6,
+          "ema20": 26596.367183372426,
+          "ema50": 26526.388929915724,
+          "rsi14": 46.45007775062126,
+          "atr14": 45.58013678062575,
+          "support20": 26523.6,
+          "resistance20": 26699.7,
+          "bars": 500,
+          "adx14": 32.80264699421411
         },
         "4h": {
-          "close": 26585.060546875,
-          "ema20": 26052.83011990096,
-          "ema50": 25820.520487436803,
-          "rsi14": 72.13301209590826,
-          "atr14": 184.8767497534956,
-          "support20": 24798.689453125,
-          "resistance20": 26648.69921875,
-          "bars": 257,
-          "adx14": 25.572418781086817
+          "close": 26565.6,
+          "ema20": 26462.260955926242,
+          "ema50": 26135.267354558528,
+          "rsi14": 66.68241915192414,
+          "atr14": 94.57881626387666,
+          "support20": 26280.2,
+          "resistance20": 26699.7,
+          "bars": 500,
+          "adx14": 60.40567349145702
         },
         "1d": {
-          "close": 26585.060546875,
-          "ema20": 25852.390366705567,
-          "ema50": 25731.7975013627,
-          "rsi14": 63.81085006623556,
-          "atr14": 315.3176201597978,
-          "support20": 24778.390625,
-          "resistance20": 26545.619140625,
-          "bars": 130,
-          "adx14": 16.26253869284958
+          "close": 26565.6,
+          "ema20": 25882.270812522573,
+          "ema50": 25754.098630043114,
+          "rsi14": 64.76512125127742,
+          "atr14": 335.462358666651,
+          "support20": 24777.0,
+          "resistance20": 26586.4,
+          "bars": 500,
+          "adx14": 18.361839572594224
         }
       },
       "watch": null,
       "source_attempts": {
         "OANDA DE30_EUR cfd proxy": {
-          "errors": {
-            "15m": "OANDA HTTP 504",
-            "4h": "no complete 4h bars"
+          "errors": {},
+          "bars": {
+            "15m": 1300,
+            "1h": 500,
+            "4h": 500,
+            "1d": 500
           },
-          "bars": {},
-          "h4": "missing",
+          "h4": "native",
           "fresh": [],
           "quote_ok": false
         },
@@ -738,12 +742,12 @@
         }
       },
       "timeframe_sources": {
-        "15m": "Yahoo Finance ^GDAXI cash proxy",
-        "1h": "Yahoo Finance ^GDAXI cash proxy",
-        "4h": "Yahoo Finance ^GDAXI cash proxy",
-        "1d": "Yahoo Finance ^GDAXI cash proxy"
+        "15m": "OANDA DE30_EUR cfd proxy",
+        "1h": "OANDA DE30_EUR cfd proxy",
+        "4h": "OANDA DE30_EUR cfd proxy",
+        "1d": "OANDA DE30_EUR cfd proxy"
       },
-      "h4_method": "four consecutive H1",
+      "h4_method": "native",
       "pattern_sources": {
         "15m": null,
         "30m": null,
@@ -860,9 +864,7 @@
             "1d": 129
           },
           "h4": "missing",
-          "fresh": [
-            "1d"
-          ],
+          "fresh": [],
           "quote_ok": false
         },
         "Yahoo Finance 2800.HK etf proxy": {
@@ -985,7 +987,7 @@
         "Yahoo Finance NYMEX WTI futures proxy": {
           "errors": {},
           "bars": {
-            "15m": 1951,
+            "15m": 1950,
             "1h": 2916,
             "1d": 128,
             "4h": 633
@@ -1032,23 +1034,23 @@
   "boll_alerts": [],
   "changes": [],
   "contexts": {
-    "US NDAQ 100 - Cash|Yahoo Finance NQ=F futures proxy": {
+    "US NDAQ 100 - Cash|OANDA NAS100_USD cfd proxy": {
       "direction": null,
       "frames": {
         "15m": null,
         "1h": null,
         "4h": null,
-        "1d": "Flat"
+        "1d": "Sell"
       },
       "status": "方向证据不足",
       "reversal": false,
-      "anchor": "Buy",
-      "anchor_utc": "2026-12-30T15:45:50.257429Z",
+      "anchor": null,
+      "anchor_utc": null,
       "ten_day": {
         "status": "unavailable"
       }
     },
-    "Gold - Cash|Yahoo Finance COMEX gold futures proxy": {
+    "Gold - Cash|OANDA XAU_USD cfd proxy": {
       "direction": null,
       "frames": {
         "15m": null,
@@ -1059,7 +1061,7 @@
       "status": "方向证据不足",
       "reversal": false,
       "anchor": "Sell",
-      "anchor_utc": "2026-12-30T23:45:50.087383Z",
+      "anchor_utc": "2026-12-31T15:45:51.991228Z",
       "ten_day": {
         "status": "unavailable"
       }
@@ -1112,7 +1114,7 @@
         "status": "unavailable"
       }
     },
-    "Germany 40 - Cash|Yahoo Finance ^GDAXI cash proxy": {
+    "Germany 40 - Cash|OANDA DE30_EUR cfd proxy": {
       "direction": null,
       "frames": {
         "15m": null,
@@ -1122,8 +1124,8 @@
       },
       "status": "方向证据不足",
       "reversal": false,
-      "anchor": null,
-      "anchor_utc": null,
+      "anchor": "Buy",
+      "anchor_utc": "2026-12-30T23:45:58.737165Z",
       "ten_day": {
         "status": "unavailable"
       }
@@ -1188,7 +1190,7 @@
         "frames": {
           "15m": null,
           "1h": null,
-          "4h": "Flat",
+          "4h": null,
           "1d": "Sell"
         },
         "status": "方向证据不足",
@@ -1300,7 +1302,7 @@
         "frames": {
           "15m": null,
           "1h": null,
-          "4h": "Flat",
+          "4h": null,
           "1d": "Sell"
         },
         "status": "方向证据不足",
@@ -1471,60 +1473,60 @@
       },
       "US NDAQ 100 - Cash": {
         "rule": "close-confirmed-2",
-        "source": "Yahoo Finance NQ=F futures proxy",
-        "start": 1798693200,
-        "until": 1798779600,
-        "phase": 2,
-        "direction": "Buy",
-        "crossing": "2026-12-31T05:00:00Z",
-        "ma10": 27743.71796875,
-        "close": 27819.25
+        "source": "OANDA NAS100_USD cfd proxy",
+        "start": 1798761600,
+        "until": 1798848000,
+        "phase": 3,
+        "direction": "Sell",
+        "crossing": "2026-12-31T00:00:00Z",
+        "ma10": 27781.24,
+        "close": 27244.2
       },
       "Gold - Cash": {
         "rule": "close-confirmed-2",
-        "source": "Yahoo Finance COMEX gold futures proxy",
-        "start": 1798693200,
-        "until": 1798779600,
+        "source": "OANDA XAU_USD cfd proxy",
+        "start": 1798761600,
+        "until": 1798848000,
         "phase": 0,
         "direction": null,
         "crossing": null,
-        "ma10": 3626.07001953125,
-        "close": 3533.60009765625
+        "ma10": 3602.5955000000004,
+        "close": 3578.07
       },
       "Germany 40 - Cash": {
         "rule": "close-confirmed-2",
-        "source": "Yahoo Finance ^GDAXI cash proxy",
-        "start": 1798648200,
-        "until": 1798734600,
+        "source": "OANDA DE30_EUR cfd proxy",
+        "start": 1798675200,
+        "until": 1798761600,
         "phase": 0,
         "direction": null,
         "crossing": null,
-        "ma10": 25817.1330078125,
-        "close": 26585.060546875
+        "ma10": 25865.260000000002,
+        "close": 26565.6
       }
     },
     "pair_last_close": {
-      "US NDAQ 100 - Cash|15m": "2027-01-01T04:00:00Z",
+      "US NDAQ 100 - Cash|15m": "2027-01-01T04:15:00Z",
       "US NDAQ 100 - Cash|30m": "2027-01-01T04:00:00Z",
       "US NDAQ 100 - Cash|1h": "2027-01-01T04:00:00Z",
       "US NDAQ 100 - Cash|4h": "2027-01-01T04:00:00Z",
       "US NDAQ 100 - Cash|1d": "2027-01-01T00:00:00Z",
-      "Gold - Cash|15m": "2027-01-01T04:00:00Z",
+      "Gold - Cash|15m": "2027-01-01T04:15:00Z",
       "Gold - Cash|30m": "2027-01-01T04:00:00Z",
       "Gold - Cash|1h": "2027-01-01T04:00:00Z",
       "Gold - Cash|4h": "2027-01-01T04:00:00Z",
       "Gold - Cash|1d": "2027-01-01T00:00:00Z",
-      "Silver - Cash|15m": "2027-01-01T04:00:00Z",
+      "Silver - Cash|15m": "2027-01-01T04:15:00Z",
       "Silver - Cash|30m": "2027-01-01T04:00:00Z",
       "Silver - Cash|1h": "2027-01-01T04:00:00Z",
       "Silver - Cash|4h": "2027-01-01T04:00:00Z",
       "Silver - Cash|1d": "2027-01-01T00:00:00Z",
-      "Bitcoin (USD)|15m": "2027-01-01T04:00:00Z",
+      "Bitcoin (USD)|15m": "2027-01-01T04:15:00Z",
       "Bitcoin (USD)|30m": "2027-01-01T04:00:00Z",
       "Bitcoin (USD)|1h": "2027-01-01T04:00:00Z",
       "Bitcoin (USD)|4h": "2027-01-01T04:00:00Z",
       "Bitcoin (USD)|1d": "2027-01-01T00:00:00Z",
-      "Ethereum (USD)|15m": "2027-01-01T04:00:00Z",
+      "Ethereum (USD)|15m": "2027-01-01T04:15:00Z",
       "Ethereum (USD)|30m": "2027-01-01T04:00:00Z",
       "Ethereum (USD)|1h": "2027-01-01T04:00:00Z",
       "Ethereum (USD)|4h": "2027-01-01T04:00:00Z",
@@ -1539,7 +1541,7 @@
       "Hong Kong 50 - Cash|1h": "2026-12-31T04:00:00Z",
       "Hong Kong 50 - Cash|4h": "2026-12-31T04:00:00Z",
       "Hong Kong 50 - Cash|1d": "2027-01-01T00:00:00Z",
-      "Crude Oil West Texas - Cash|15m": "2027-01-01T04:00:00Z",
+      "Crude Oil West Texas - Cash|15m": "2027-01-01T04:15:00Z",
       "Crude Oil West Texas - Cash|30m": "2027-01-01T04:00:00Z",
       "Crude Oil West Texas - Cash|1h": "2027-01-01T04:00:00Z",
       "Crude Oil West Texas - Cash|4h": "2027-01-01T04:00:00Z",
@@ -1700,19 +1702,19 @@
     "Bitcoin (USD)": {
       "source": "Coinbase BTC-USD spot",
       "timeframe": "15m",
-      "ma200": 49505.44125,
-      "price": 49161.17,
-      "quote_utc": "2027-01-01T04:01:37.608097572+00:00",
-      "pct": -0.6954210311,
+      "ma200": 49510.437750000005,
+      "price": 49191.71,
+      "quote_utc": "2027-01-01T04:16:12.318945468+00:00",
+      "pct": -0.6437586991,
       "buy_delta": 0
     },
     "Ethereum (USD)": {
       "source": "Coinbase ETH-USD spot",
       "timeframe": "15m",
-      "ma200": 1595.5284,
-      "price": 1590.86,
-      "quote_utc": "2027-01-01T04:01:40.549829751+00:00",
-      "pct": -0.2925927235,
+      "ma200": 1595.77945,
+      "price": 1590.84,
+      "quote_utc": "2027-01-01T04:16:14.113262181+00:00",
+      "pct": -0.3095321224,
       "buy_delta": 0
     },
     "Germany 40 - Cash": null,
@@ -1779,13 +1781,13 @@
   "blocks": [],
   "quote_status": {
     "US NDAQ 100 - Cash": {
-      "source": "Yahoo Finance NQ=F futures proxy",
+      "source": "OANDA NAS100_USD cfd proxy",
       "verified": false,
       "quote_utc": null,
       "complete": false
     },
     "Gold - Cash": {
-      "source": "Yahoo Finance COMEX gold futures proxy",
+      "source": "OANDA XAU_USD cfd proxy",
       "verified": false,
       "quote_utc": null,
       "complete": false
@@ -1799,17 +1801,17 @@
     "Bitcoin (USD)": {
       "source": "Coinbase BTC-USD spot",
       "verified": true,
-      "quote_utc": "2027-01-01T04:01:37.608097572+00:00",
+      "quote_utc": "2027-01-01T04:16:12.318945468+00:00",
       "complete": true
     },
     "Ethereum (USD)": {
       "source": "Coinbase ETH-USD spot",
       "verified": true,
-      "quote_utc": "2027-01-01T04:01:40.549829751+00:00",
+      "quote_utc": "2027-01-01T04:16:14.113262181+00:00",
       "complete": true
     },
     "Germany 40 - Cash": {
-      "source": "Yahoo Finance ^GDAXI cash proxy",
+      "source": "OANDA DE30_EUR cfd proxy",
       "verified": false,
       "quote_utc": null,
       "complete": false
@@ -1829,12 +1831,12 @@
   },
   "ma10_checks": {
     "US NDAQ 100 - Cash": {
-      "source": "Yahoo Finance NQ=F futures proxy",
+      "source": "OANDA NAS100_USD cfd proxy",
       "verified": false,
       "source_changed": true
     },
     "Gold - Cash": {
-      "source": "Yahoo Finance COMEX gold futures proxy",
+      "source": "OANDA XAU_USD cfd proxy",
       "verified": false,
       "source_changed": true
     },
@@ -1864,7 +1866,7 @@
       "direction": "Buy"
     },
     "Germany 40 - Cash": {
-      "source": "Yahoo Finance ^GDAXI cash proxy",
+      "source": "OANDA DE30_EUR cfd proxy",
       "verified": false,
       "source_changed": true
     },
