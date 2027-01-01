@@ -1,7 +1,15 @@
-"""胜利循环 V6.8.0. Research only, with no broker orders or position queries.
+"""胜利循环 V6.8.1. Research only, with no broker orders or position queries.
+
+比特币和以太坊的日线试用设置
+仅针对 Coinbase 现货。默认按固定 UTC+2 的零点合成日线，每根需要连续 24 根已收盘小时线。
+这是按截图推算的时差，不代表接入 CMC。可用 VC_COINBASE_D1_UTC 设置整数小时偏移。
+例如设为 3 表示 UTC+3，设为 0 则恢复 Coinbase 原生日线。奥克兰当地时间会自动随夏令时变换，
+程序不会猜测 MT4 服务器是否或何时换时。请用 MT4 新日线的实际出现时间核对。
+现有 15 分钟、1 小时、4 小时的分段不变。已有的 CMC MT4 原生行情不经此转换。
+历史回放仅对来源标签以 Coinbase 空格开头的 BTC、ETH 数据应用合成日线的偏移。
 
 手机或 iPad 升级
-只覆盖仓库根目录的 scanner.py，保留原报告、定时任务和持仓监控。新运行的标题应显示 V6.8.0。
+只覆盖仓库根目录的 scanner.py，保留原报告、定时任务和持仓监控。新运行的标题应显示 V6.8.1。
 MA10 只看已收盘日线。收盘确认反向穿越的当天重新计为 Day 1，接下来的 Day 2 限制新计划方向。
 没有反向确认时最多延续至 Day 3。单纯盘中刺穿不翻向。待核实和数据异常汇总只保留在后台。
 
@@ -91,7 +99,7 @@ def volume_allowed(name,d):
         return False
     return name != 'NZD/USD' and (name not in INDEX_FUTURES or (d.attrs.get('futures',False) or d.attrs.get('etf',False)))
 
-VERSION = "V6.8.0"
+VERSION = "V6.8.1"
 TF = {'15m': 900, '1h': 3600, '1d': 86400}
 SECONDS = {'15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
 PUSH_MIN_SCORE = 9  # Inclusive final score for the scheduled report.
@@ -398,13 +406,52 @@ def twelve_index(name,tf):
         return clean(pd.DataFrame(rows).set_index('time'),TF[tf]),None
     except (KeyError,TypeError,ValueError):return None,'Twelve Data unavailable or invalid candles'
 
+def coinbase_day_offset():
+    # Integer hours east of UTC for the target session. Never infer a DST rule
+    # from a single observed broker clock, or from the scanner host timezone.
+    val=os.getenv('VC_COINBASE_D1_UTC','2').strip()
+    if not re.fullmatch(r'[+-]?[0-9]{1,2}',val) or not -12<=int(val)<=14:
+        raise ValueError('VC_COINBASE_D1_UTC requires a whole UTC hour from -12 to 14')
+    return int(val)
+
+
+def coinbase_days(hourly,offset,now):
+    """Only UTC hour buckets ending by the requested cutoff. No gap filling."""
+    if hourly is None or hourly.empty:
+        return None,'missing hourly data'
+    delta=pd.Timedelta(hours=offset)
+    day=pd.Timedelta(days=1)
+    close=(utc(now)+delta).floor('D')-delta
+    h=hourly.loc[hourly.index<close].sort_index()
+    if h.empty or h.index.has_duplicates or not h.index.equals(h.index.floor('h')):
+        return None,'invalid hourly timestamps'
+    if not {'open','high','low','close','volume'}.issubset(h.columns):
+        return None,'missing hourly fields'
+    # clean() already validates all live OHLC values. Recheck here so a
+    # malformed historical hour cannot disappear into a groupby reduction.
+    prices=h[['open','high','low','close']]
+    valid=np.isfinite(prices).all(axis=1)&prices.gt(0).all(axis=1)
+    valid &= (h.low<=prices[['open','close']].min(axis=1)) & (h.high>=prices[['open','close']].max(axis=1))
+    d=aggregate_replay(h.loc[valid],3600,'1d',offset)
+    # Require intact recent sessions covering MA10 and the D1/D2/D3 transitions.
+    # Older incomplete dates are dropped in full, never replaced by UTC candles.
+    if len(d)<13 or not (d.index[-13:]==pd.date_range(end=close-day,periods=13,freq='D')).all():
+        return None,'incomplete recent daily sessions'
+    d.attrs.update(hourly.attrs)
+    d.attrs['d1_offset_hours']=offset
+    return d,None
+
+
 def coinbase(symbol,seconds):
     # Coinbase Exchange candles: [time,low,high,open,close,volume], max 300 buckets.
-    # Chunking 200 candles per request, enough for EMA50 and daily trends.
+    # Six H1 pages replace three H1 plus three native D1 pages. Leave room
+    # for inclusive endpoint timestamps under the 300-candle API ceiling.
+    long_window=seconds==3600 and bool(coinbase_day_offset())
+    batch_size=288 if long_window else 200
     rows=[]; errors=[]
     end=int(utc().timestamp()//seconds*seconds)
-    for batch in range(6 if seconds==900 else 3):
-        start=end-200*seconds
+    for batch in range(6 if seconds==900 or long_window else 3):
+        start=end-batch_size*seconds
         obj,err=request_json(f'https://api.exchange.coinbase.com/products/{symbol}/candles',
             {'granularity':seconds,'start':datetime.fromtimestamp(start,UTC).isoformat(),
              'end':datetime.fromtimestamp(end,UTC).isoformat()})
@@ -434,7 +481,7 @@ def aggregate_4h(hourly, name=None):
         buckets=hourly.index.floor('4h')
     for t,g in hourly.groupby(buckets):
         expected=pd.date_range(t,periods=4,freq='h',tz='UTC')
-        if len(g)==4 and g.index.equals(expected):
+        if len(g)==4 and (g.index==expected).all():
             groups.append((t,g.open.iloc[0],g.high.max(),g.low.min(),g.close.iloc[-1],g.volume.sum(min_count=4) if 'volume' in g else np.nan))
     if not groups:return None
     result=pd.DataFrame(groups,columns=['time','open','high','low','close','volume']).set_index('time');result.attrs.update(hourly.attrs);return result
@@ -1670,6 +1717,12 @@ def ma10_direction(state,name,src,bars,q,now,*,live=False):
         return None if live else valid_direction()
     if len(d)<10 or d.attrs.get('proxy_source',None if live else src)!=src:
         return None
+    offset=d.attrs.get('d1_offset_hours',0)
+    if rec and rec.get('d1_offset_hours',0)!=offset:
+        # A new close can be EARLIER than the stored UTC close. Rebuild the
+        # entry gate, keeping the instrument identity and open positions intact.
+        records.pop(name,None)
+        rec=None
     day=pd.Timedelta(days=1)
     end=d.index.searchsorted(now-day,side='right')
     if end<10:
@@ -1745,6 +1798,8 @@ def ma10_direction(state,name,src,bars,q,now,*,live=False):
              high=float(high[end-1]) if math.isfinite(high[end-1]) else None,
              low=float(low[end-1]) if math.isfinite(low[end-1]) else None,
              ma10=ma if math.isfinite(ma) else None,close=price if math.isfinite(price) else None)
+    if offset:
+        rec['d1_offset_hours']=offset
     records[name]=rec
     return valid_direction()
 
@@ -1767,6 +1822,10 @@ def check_ma10(state,out,name,src,bars,q,now,live,verified):
                    and all(d.attrs.get('proxy_source')==src for d in bars.values() if d is not None))
     check=dict(source=src,verified=valid,source_changed=bool(old_source and old_source!=src))
     if valid:
+        if rec.get('d1_offset_hours'):
+            check['d1_offset_hours']=rec['d1_offset_hours']
+        if (old_source==src and previous.get('d1_offset_hours',0)!=rec.get('d1_offset_hours',0)):
+            check['session_changed']=True
         check.update(close_utc=iso(pd.Timestamp(rec['start'],unit='s',tz='UTC')),
                      close=rec['close'],ma10=rec['ma10'],phase=rec['phase'],direction=lock)
     out.setdefault('ma10_checks',{})[name]=check
@@ -2966,7 +3025,10 @@ def fetch_asset(name,symbol,source,preferred=None):
             elif kind=='twelve':
                 df,err=twelve_index(name,tf)
             elif kind=='spot':
-                df,err=coinbase(ticker,TF[tf])
+                if tf=='1d' and coinbase_day_offset():
+                    df,err=coinbase_days(frames.get('1h'),coinbase_day_offset(),utc())
+                else:
+                    df,err=coinbase(ticker,TF[tf])
             else:
                 df,err=yahoo(ticker,tf,periods[tf])
             if err:
@@ -2977,6 +3039,10 @@ def fetch_asset(name,symbol,source,preferred=None):
                 continue
             df.attrs.update(proxy_source=label,futures=kind=='futures',etf=kind=='etf')
             frames[tf]=df
+        if kind=='spot' and '1h' in frames and coinbase_day_offset():
+            # Preserve the existing H1/H4 history window for other strategies.
+            h=frames['1h']
+            frames['1h']=h.loc[h.index>=utc().floor('h')-pd.Timedelta(hours=600)]
         now=utc()
         method='native'
         if kind!='cmc' and session_status(name,label,frames.get('4h'),'4h',now)!='可用':
@@ -3021,6 +3087,8 @@ def fetch_asset(name,symbol,source,preferred=None):
         if ready or preferred:
             break
     label=item['proxy_source']
+    if '1d' in bars and 'd1_offset_hours' in bars['1d'].attrs:
+        item['d1_offset_hours']=bars['1d'].attrs['d1_offset_hours']
     for tf in SECONDS:
         item['timeframes'][tf]=tf in bars
         if tf in bars:
@@ -3411,8 +3479,12 @@ def moving_average_lines(data,only=None):
             rows.append(f'🔒 {label} ｜ {phrase}')
         elif check.get('source_changed'):
             rows.append(f'⚪ {label} ｜ 已按新来源重算 MA10，无方向限制')
-        if check.get('verified') and (name in limits or check['source_changed']):
+        elif check.get('session_changed'):
+            rows.append(f'⚪ {label} ｜ 按新日线收盘时间重算 MA10，无方向限制')
+        if check.get('verified') and (name in limits or check.get('source_changed') or check.get('session_changed')):
             feed=check['source'].removesuffix(' proxy').removesuffix(' cfd')
+            if check.get('d1_offset_hours'):
+                feed+=f" 合成日线 UTC{check['d1_offset_hours']:+d}"
             rows.append(f"   {feed} · {nz(check['close_utc'])} 收盘 {check['close']:,.2f} · MA10 {check['ma10']:,.2f}")
         snap=snapshots.get(name)
         if snap and snap['buy_delta']:
@@ -3472,7 +3544,15 @@ def report(data,previous=None):
         names=[ASSET_LABELS.get(a['name'],a['name']) for a in data.get('assets',[])
                if a.get('eligibility')=='主模拟' and a.get('proxy_source','').startswith(prefix)]
         if names:
-            lines.append(label+' ｜ '+'、'.join(names))
+            summary=label+' ｜ '+'、'.join(names)
+            if prefix=='Coinbase ':
+                group=[a for a in data['assets'] if a.get('eligibility')=='主模拟'
+                       and a.get('proxy_source','').startswith(prefix) and a.get('d1_offset_hours')]
+                if group:
+                    shifted=group[0]
+                    at=nz(shifted['candle_close_utc']['1d'])
+                    summary+=f" · 合成日线 UTC{shifted['d1_offset_hours']:+d} · {at} NZ 收盘"
+            lines.append(summary)
     for group,label in [('OANDA独立模拟','OANDA 独立模拟行情'),('仅观察','仅观察行情')]:
         names=[ASSET_LABELS.get(a['name'],a['name']) for a in data.get('assets',[]) if a.get('eligibility')==group]
         if names:
@@ -3725,10 +3805,10 @@ def read_candles(file,interval):
     return valid[['open','high','low','close','volume']]
 
 
-def aggregate_replay(frame,seconds,target):
+def aggregate_replay(frame,seconds,target,offset=0):
     n=SECONDS[target]//seconds
     freq=str(SECONDS[target])+'s'
-    groups=frame.resample(freq,origin='epoch')
+    groups=frame.resample(freq,origin='epoch',offset=pd.Timedelta(hours=-offset))
     higher=groups.agg({'open':'first','high':'max','low':'min','close':'last'})
     higher['volume']=groups.volume.sum(min_count=n)
     higher=higher.loc[groups.size()==n]
@@ -3756,8 +3836,12 @@ def backtest(frame,name,source='CSV',cost_bps=None,start=None,calendar=None,ten_
     frame.attrs.update(proxy_source=source,futures='futures' in source.lower())
     frames={'15m':prepare(frame)}
     for t in ('1h','4h','1d'):
-        h=aggregate_replay(frame,900,t)
+        offset=(coinbase_day_offset() if t=='1d' and source.startswith('Coinbase ')
+                and name in (CMC_CODES['BTC'],CMC_CODES['ETH']) else 0)
+        h=aggregate_replay(frame,900,t,offset)
         h.attrs.update(frame.attrs)
+        if offset:
+            h.attrs['d1_offset_hours']=offset
         frames[t]=prepare(h)
     state=new_state()
     cal=calendar if calendar is not None else {'skip_history':True}
