@@ -1,4 +1,8 @@
-"""胜利循环 V6.8.1. Research only, with no broker orders or position queries.
+"""胜利循环 V6.8.2. Research only, with no broker orders or position queries.
+
+手机竖排报告
+每个周期和每个价格单独一行。30分钟方向仅用于显示，使用相同来源已收盘的15分钟K线两两合成。
+至少需要60根完整的30分钟K线，缺少最新一对时不显示该方向。不改变评分、交易限制或推送频率。
 
 比特币和以太坊的日线试用设置
 仅针对 Coinbase 现货。默认按固定 UTC+2 的零点合成日线，每根需要连续 24 根已收盘小时线。
@@ -9,7 +13,7 @@
 历史回放仅对来源标签以 Coinbase 空格开头的 BTC、ETH 数据应用合成日线的偏移。
 
 手机或 iPad 升级
-只覆盖仓库根目录的 scanner.py，保留原报告、定时任务和持仓监控。新运行的标题应显示 V6.8.1。
+只覆盖仓库根目录的 scanner.py，保留原报告、定时任务和持仓监控。新运行的标题应显示 V6.8.2。
 MA10 只看已收盘日线。收盘确认反向穿越的当天重新计为 Day 1，接下来的 Day 2 限制新计划方向。
 没有反向确认时最多延续至 Day 3。单纯盘中刺穿不翻向。待核实和数据异常汇总只保留在后台。
 
@@ -99,7 +103,7 @@ def volume_allowed(name,d):
         return False
     return name != 'NZD/USD' and (name not in INDEX_FUTURES or (d.attrs.get('futures',False) or d.attrs.get('etf',False)))
 
-VERSION = "V6.8.1"
+VERSION = "V6.8.2"
 TF = {'15m': 900, '1h': 3600, '1d': 86400}
 SECONDS = {'15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
 PUSH_MIN_SCORE = 9  # Inclusive final score for the scheduled report.
@@ -807,10 +811,11 @@ def news_alerts(book,state,now):
         seen[key]=iso(when)
         scope={'USD':'全部8个品种','EUR':'德指','HKD':'恒生','CNY':'恒生'}[cc]
         prefix='⚠️' if not active else '⛔'
-        text=(f"{prefix} {stage} ｜ {cc} {x['title']} ｜ {nz(when)} NZ"
-              f"\n{scope}暂停新增 {nz(x['start'])} 至 {nz(x['stop'])}（含）")
+        text='\n'.join([f'{prefix} {stage}',f"【事件】{cc} {x['title']}",
+                        f'【公布时间】{nz(when)} NZ',f'【影响范围】{scope}',
+                        f"【暂停新增】{nz(x['start'])} NZ",f"【暂停至】{nz(x['stop'])} NZ（含）"])
         if not book.get('ok'):
-            text+=' · 日历未核实'
+            text+='\n⚠️ 日历未核实'
         rows.append(dict(id=key,title=x['title'],stage=stage,scope=scope,text=text,
                          event_utc=iso(when),pause_utc=iso(x['start']),until_utc=iso(x['stop'])))
     state['news_seen']=seen
@@ -2323,21 +2328,24 @@ def collect_tp1(p,out,now):
     fmt=lambda x:format_price(x,name)
     event_id=track_key(p)+'|'+p['start']+'|TP1'
     basis=p.get('avg_entry',p['reference_entry'])
-    title=f"🔔 TP1 已触及 ｜ {name} {p['timeframe']} {side_cn(p['direction'])} ｜ {MODES[p['mode']]}"
+    title='\n'.join(['🔔 TP1 已触及', '【品种】'+ASSET_LABELS.get(name,name),
+                     '【周期】'+DISPLAY_PERIODS.get(p['timeframe'],p['timeframe']),
+                     '【方向】'+side_cn(p['direction']), '【策略】'+MODES[p['mode']],
+                     '【行情】'+p['proxy_source']])
     if p.get('proxy_sim'):
-        title+=' ｜ OANDA 独立模拟'
-    detail=f"检出于 {nz(now)} 新西兰\n"+level_line(p)
+        title+='\n【类型】OANDA 独立模拟'
+    detail=f"【检出时间】{nz(now)} 新西兰\n"+level_line(p)
     actionable=not p.get('ended_utc') and p['status']!='行情待核实'
     if actionable:
         move='上移' if p['direction']=='Buy' else '下移'
-        body=(f"请先核对成交。按计划止盈50%后，将余下50%的止损{move}到实际成本附近。\n"
-              f"原SL {fmt(p['initial_stop'])} → 参考成本 {fmt(p['reference_entry'])}\n"
-              "以实际成交均价和费用为准，需手动调整。")
+        body=(f"【原止损】SL {fmt(p['initial_stop'])}\n【参考成本】{fmt(p['reference_entry'])}\n"
+              "请先核对成交，按计划止盈50%。\n"
+              f"余下50%的止损请手动{move}到实际成本附近。\n以实际成交均价和费用为准。")
         if is_scaled(p):
-            body=(f"核对成交，按计划止盈现有仓位的50%，余仓止损手动{move}到实际加权成本附近。\n"
-                  f"模拟均价 {fmt(basis)} ｜ 以实际成交和费用为准。")
+            body=(f"【模拟均价】{fmt(basis)}\n请核对成交，按计划止盈现有仓位的50%。\n"
+                  f"余仓止损手动{move}到实际加权成本附近。\n以实际成交和费用为准。")
     else:
-        body=f"当前状态为{p['status']}，请核对实际成交和剩余仓位。"
+        body=f"【当前状态】{p['status']}\n请核对实际成交和剩余仓位。"
     out['tp1_alerts'].append(dict(id=event_id,name=name,timeframe=p['timeframe'],
         direction=p['direction'],mode=p['mode'],proxy_source=p['proxy_source'],tp1_utc=p.get('tp1_utc'),
         initial_stop=p['initial_stop'],reference_cost=basis,tp2=p['reference_tp2'],
@@ -2372,23 +2380,42 @@ PAIR_TOLERANCE=0.15
 PAIR_MIN_BODY=0.50
 
 
-def half_hours(d):
+def half_hours(d, *, full=False):
     """Half-hour buckets require two exact, completed quarter-hours."""
     if d is None or len(d)<2:
         return None
-    data=d.iloc[-16:]
-    rows=[]
-    for i in range(len(data)-1):
-        t=data.index[i]
-        if t!=t.floor('30min') or data.index[i+1]!=t+pd.Timedelta(minutes=15):
-            continue
-        a,b=data.iloc[i],data.iloc[i+1]
-        rows.append((t,a.open,max(a.high,b.high),min(a.low,b.low),b.close))
-    if not rows:
+    data=d if full else d.iloc[-16:]
+    starts=data.index[:-1]
+    ix=np.flatnonzero((starts==starts.floor('30min')) &
+                      (data.index[1:]==starts+pd.Timedelta(minutes=15)))
+    if not len(ix):
         return None
-    result=pd.DataFrame(rows,columns=['time','open','high','low','close']).set_index('time')
+    a,b=data.iloc[ix],data.iloc[ix+1]
+    result=pd.DataFrame(dict(open=a.open.to_numpy(),
+            high=np.maximum(a.high.to_numpy(),b.high.to_numpy()),
+            low=np.minimum(a.low.to_numpy(),b.low.to_numpy()),
+            close=b.close.to_numpy()),index=a.index.rename('time'))
     result.attrs.update(d.attrs)
     return result
+
+
+def report_half_hour(d, source, now):
+    """Keep the display calculation out of the four strategy timeframes and persisted context."""
+    if (not source or d is None or len(d)<120 or not d.index.is_monotonic_increasing
+            or not d.index.is_unique or d.attrs.get('proxy_source',source)!=source):
+        return None
+    now=utc(now)
+    closed=d.iloc[:d.index.searchsorted(now-pd.Timedelta(minutes=15),side='right')]
+    if not fresh_bar(closed,'15m',now):
+        return None
+    frame=half_hours(closed,full=True)
+    if frame is None or len(frame)<60:
+        return None
+    end=frame.index[-1]+pd.Timedelta(minutes=30)
+    if end!=now.floor('30min') or not np.isfinite(frame.close).all() or (frame.close<=0).any():
+        return None
+    direction=side(metrics(frame))
+    return dict(direction=direction,source=source,close_utc=iso(end))
 
 
 def mirror_pair(a,b):
@@ -2511,16 +2538,19 @@ def pair_alerts(name,bars,state,now):
             order=mirror_pair(d.iloc[i-1],d.iloc[i])
             if order:
                 feed=d.attrs.get('proxy_source','')
-                label=' · '+feed+' 代理' if feed.startswith('Hyperliquid ') else ''
+                rows=['🔄 出现反转组合','【品种】'+ASSET_LABELS.get(name,name),
+                      '【周期】'+PAIR_LABELS[tf], '【形态】'+order,
+                      '【收盘时间】'+nz(end)+' NZ']
+                if feed.startswith('Hyperliquid '):
+                    rows.append('【代理行情】'+feed)
                 found.append(dict(name=name,timeframe=tf,order=order,close_utc=iso(end),
-                    source=d.attrs.get('proxy_source',''),
-                    text=f"🔄 {ASSET_LABELS.get(name,name)} {PAIR_LABELS[tf]} 出现反转组合 · {order} · {nz(end)} NZ{label}"))
+                                  source=feed,text='\n'.join(rows)))
         seen[key]=iso(newest)
     return found
 
 
 def pair_text(alerts):
-    return ('\n'.join(x['text'] for x in alerts)+'\n仅提示形态，方向仍需确认。') if alerts else ''
+    return ('\n\n'.join(x['text'] for x in alerts)+'\n仅提示形态，方向仍需确认。') if alerts else ''
 
 
 # These experiments never create reportable entries, notifications or orders.
@@ -2684,29 +2714,31 @@ def study_lines(data):
         if not any(p.get('study_version')=='6.7' and study_label(p).startswith('oanda/')==bool(prefix)
                    for p in visible):
             continue
-        lines+=['',title+' · V6.7 累计扣费后']
+        lines+=['',title+'（V6.7 累计扣费后）']
         for arm in ('main','paper9'):
             row=totals.get(prefix+arm)
             if not row:
                 continue
-            text=ARM_LABELS[arm]+f" {row['closed']}笔"
+            lines.extend(['',ARM_LABELS[arm],f"【已结束】{row['closed']}笔"])
             if row['closed']:
                 payoff='—' if row['payoff'] is None else f"{row['payoff']:.2f}"
-                text+=f" ｜ TP1触及 {row['tp1_pct']:.1f}% ｜ 净胜率 {row['win_pct']:.1f}% ｜ 盈亏比 {payoff}"
-                text+=f" ｜ 均 {row['mean_r']:+.2f}R ｜ 合计 {row['net_r']:+.2f}R ｜ 回撤 {row['max_drawdown_r']:.2f}R"
+                lines.extend([f"【TP1触及】{row['tp1_pct']:.1f}%",f"【净胜率】{row['win_pct']:.1f}%",
+                              '【盈亏比】'+payoff,f"【平均】{row['mean_r']:+.2f}R",
+                              f"【合计】{row['net_r']:+.2f}R",f"【最大回撤】{row['max_drawdown_r']:.2f}R"])
             if row['unknown']:
-                text+=f" ｜ 另有{row['unknown']}笔无法判定"
-            lines.append(text)
+                lines.append(f"【无法判定】{row['unknown']}笔")
         for mode,row in summary.get('by_mode',{}).get(prefix+'main',{}).items():
             if row['closed']:
-                lines.append(f"{MODES[mode]} {row['closed']}笔 {row['net_r']:+.2f}R")
+                lines.extend(['','【策略】'+MODES[mode],f"【笔数】{row['closed']}笔",
+                              f"【合计】{row['net_r']:+.2f}R"])
         controls=[]
         for arm in CONTROL_ARMS:
             row=totals.get(prefix+arm)
             if row and row['closed']:
-                controls.append(f"{ARM_LABELS[arm]} {row['closed']}笔 {row['net_r']:+.2f}R")
+                controls.extend(['','【对照】'+ARM_LABELS[arm], f"【笔数】{row['closed']}笔",
+                                 f"【合计】{row['net_r']:+.2f}R"])
         if controls:
-            lines.append('独立对照 ｜ '+' · '.join(controls))
+            lines.extend(['','独立对照',*controls])
     return lines
 
 
@@ -3203,6 +3235,12 @@ def scan(previous=None):
             item['screen_reason']='日线方向限制'
         else:
             item['screen_reason']='观察中' if watches else '无达标新候选'
+        # No extra network request. Never pass 30m into process() or the score gates.
+        src15=item.get('timeframe_sources',{}).get('15m')
+        if src15 and item['session_status'].get('15m')=='可用':
+            half=report_half_hour(bars.get('15m'),src15,utc())
+            if half:
+                item['display_30m']=half
         out['assets'].append(item)
     finished=utc()
     out['scan_utc']=iso(finished)
@@ -3226,7 +3264,8 @@ def level_line(plan,label='参考入场'):
             plan.get('reference_tp1'),plan.get('reference_tp2')]
     prices=[format_price(v,plan['name']) if v is not None and v>0 and math.isfinite(v)
             else '待核实' for v in values]
-    return '  '.join(k+' '+price for k,price in zip((label,'SL','TP1','TP2'),prices))
+    return '\n'.join((f'【{label}】{prices[0]}',f'【止损】SL {prices[1]}',
+                      f'【止盈一】TP1 {prices[2]}',f'【止盈二】TP2 {prices[3]}'))
 
 
 def side_cn(direction):
@@ -3241,6 +3280,7 @@ ASSET_LABELS = {
 BIAS_ICONS = {'纳指':'🔵','黄金':'🟡','白银':'⚪','比特币':'🟠',
               '以太坊':'🟣','德指':'🇩🇪','恒生':'🇭🇰','WTI原油':'🛢️'}
 TF_LABELS = {'15m':'15分钟','1h':'1H','4h':'4H','1d':'日线'}
+DISPLAY_PERIODS = {'15m':'15分钟','30m':'30分钟','1h':'1小时','4h':'4小时','1d':'日线'}
 
 
 def issue_summary(issues):
@@ -3298,7 +3338,10 @@ def event_lines(data):
             active.append(ev)
         else:
             marker='🔴 暂停新入场'
-        rows.extend([when+' '+title, f"{marker} {period}（{ev['scope']}）"])
+        if rows:
+            rows.append('')
+        rows.extend(['【事件】'+title, '【公布时间】'+when+' NZ',
+                     '【影响范围】'+ev['scope'],marker, '【暂停时段】'+period+'（含）'])
     lines=[]
     for heading,rows in sections.items():
         lines.append('')
@@ -3318,17 +3361,17 @@ def position_lines(w,alerts):
     if w['status']=='新增':
         rows.append('模拟试仓 3/6（计划量的50%）')
     else:
-        rows.append(f"模拟余仓 {pct} ｜ 均价 {fmt(w['avg_entry'])}")
+        rows.extend([f"【模拟余仓】{pct}",f"【模拟均价】{fmt(w['avg_entry'])}"])
     own=[a for a in alerts if a['id'].startswith(track_key(w)+'|'+w['start']+'|')]
     for a in own:
         if a['kind']=='add':
-            rows.append(f"➕ {a['reason']} @ {fmt(a['price'])} ｜ 仅限已有前笔，先核对并收紧SL")
+            rows.extend(['➕ '+a['reason'],'【模拟加仓价】'+fmt(a['price']),'仅限已有前笔，先核对并收紧SL'])
         else:
-            rows.append(f"🔻 {a['reason']} @ {fmt(a['price'])} ｜ 停止加仓")
+            rows.extend(['🔻 '+a['reason'],'【模拟减仓价】'+fmt(a['price']),'停止加仓'])
     lock=w.get('volume_lock')
     if lock:
-        tf=TF_LABELS.get(lock['timeframe'],lock['timeframe'])
-        rows.append(f"⚠️ {tf}巨量 {lock['ratio']:.1f}倍 ｜ 禁加仓，最迟 {nz(w['until'])} NZ 清仓")
+        tf=DISPLAY_PERIODS.get(lock['timeframe'],lock['timeframe'])
+        rows.extend([f"⚠️ {tf}巨量 {lock['ratio']:.1f}倍",'禁止加仓',f"【最迟清仓】{nz(w['until'])} NZ"])
         if not lock['processed']:
             rows.append('巨量减仓待核价，请手动核对')
     elif w['cut'] and not any(a['kind']=='reduce' for a in own):
@@ -3364,6 +3407,13 @@ def bias_frames(item,data):
                 frames[tf]=direction
         except (ValueError,TypeError,OverflowError):
             continue
+    half=item.get('display_30m') or {}
+    if '15m' in frames and half.get('source')==src and half.get('direction') in ('Buy','Sell','Flat'):
+        try:
+            if half.get('close_utc') and utc(half['close_utc'])==now.floor('30min'):
+                frames['30m']=half['direction']
+        except (TypeError,ValueError,OverflowError):
+            pass
     return frames
 
 
@@ -3404,34 +3454,13 @@ def market_bias(item,data,frames=None):
 
 def direction_rows(frames):
     labels={'Buy':'🟢偏多','Sell':'🔴偏空','Flat':'⚪中立'}
-    rows=[]
-    for title,periods in [('短线',[('15m','15分钟'),('1h','1小时')]),
-                          ('大趋势',[('4h','4小时'),('1d','日线')])]:
-        parts=[text+' '+labels[frames[tf]] for tf,text in periods if frames.get(tf) in labels]
-        if parts:
-            rows.append(title+' ｜ '+' · '.join(parts))
-    return rows
-
-
-def observation_note(kind,note,frames):
-    """Only for symbols without an entry, candidate or tracked plan in this report."""
-    if kind=='待确认':
-        return {'4H与日线相反':'4小时与日线方向相反，等待确认',
-                '反转未确认':'原趋势减弱，反转未确认',
-                '4H不明确':'4小时中立，大趋势待确认'}.get(note,note or '方向待确认')
-    if kind not in ('偏多','偏空'):
-        return ''
-    counter,move,trade=('Buy','反弹','空') if kind=='偏空' else ('Sell','回调','多')
-    period='和'.join(label for tf,label in (('15m','15分钟'),('1h','1小时')) if frames.get(tf)==counter)
-    if period:
-        return f'{period}{move}，反转未确认，暂无新开{trade}信号'
-    return '仅1小时与4小时同向' if not frames.get('1d') else ''
+    return [text+' '+labels[frames[tf]] for tf,text in DISPLAY_PERIODS.items()
+            if frames.get(tf) in labels]
 
 
 def bias_lines(data,shown):
-    """Separate short-term movements from the trend and from MA10 entry limits."""
+    """One closed timeframe per line. Do not restate the trend in a second summary."""
     rows=[]
-    conflicts=[]
     seen=set(shown)
     for item in data.get('assets',[]):
         name=item.get('name')
@@ -3440,22 +3469,18 @@ def bias_lines(data,shown):
         seen.add(name)
         frames=bias_frames(item,data)
         kind,note=market_bias(item,data,frames)
-        label=ASSET_LABELS[name]
         if kind=='待核实':
             continue
+        label=ASSET_LABELS[name]
         if note=='多空冲突':
-            conflicts.append(label+'（多空冲突）')
+            rows.extend(['','⚠️ '+label+'（多空冲突）'])
             continue
-        lock=data.get('ma10_locks',{}).get(name)
-        limit={'Buy':' ｜ 🔒 仅做多','Sell':' ｜ 🔒 仅做空'}.get(lock,'')
-        rows.extend(['',BIAS_ICONS.get(label,'▪️')+' '+label+limit,*direction_rows(frames)])
-        caution=observation_note(kind,note,frames)
-        if caution:
-            rows.append('⚠️ '+caution)
-    if conflicts:
-        rows.append('')
-        rows.append('🟡 待确认 ｜ '+'、'.join(conflicts))
-    return ['','🧭 方向参考 · 仅观察（已收盘K线）',*rows] if rows else []
+        rows.extend(['',BIAS_ICONS.get(label,'▪️')+' '+label])
+        limit={'Buy':'🔒 仅做多','Sell':'🔒 仅做空'}.get(data.get('ma10_locks',{}).get(name))
+        if limit:
+            rows.append(limit)
+        rows.extend(direction_rows(frames))
+    return ['','🧭 方向参考（已收盘K线，仅观察）',*rows] if rows else []
 
 
 def moving_average_lines(data,only=None):
@@ -3466,30 +3491,58 @@ def moving_average_lines(data,only=None):
     for name in dict.fromkeys([*limits,*snapshots,*checks]):
         if only is not None and name!=only:
             continue
-        label=ASSET_LABELS.get(name,name)
         check=checks.get(name,{})
         if check and not check['verified']:
             continue
+        body=[]
         if name in limits:
             phase=check.get('phase')
-            phrase=('日线收盘确认上破 MA10，仅做多' if limits[name]=='Buy'
-                    else '日线收盘确认跌破 MA10，仅做空')
+            above=limits[name]=='Buy'
+            restriction='仅做多' if above else '仅做空'
             if phase in (2,3):
-                phrase+=f'（第{phase}个交易日）'
-            rows.append(f'🔒 {label} ｜ {phrase}')
+                restriction+=f'（第{phase}个交易日）'
+            body.extend(['🔒 '+restriction,'【依据】日线收盘确认'+('上破' if above else '跌破')+' MA10'])
         elif check.get('source_changed'):
-            rows.append(f'⚪ {label} ｜ 已按新来源重算 MA10，无方向限制')
+            body.extend(['【MA10】无方向限制','已按新来源重算'])
         elif check.get('session_changed'):
-            rows.append(f'⚪ {label} ｜ 按新日线收盘时间重算 MA10，无方向限制')
-        if check.get('verified') and (name in limits or check.get('source_changed') or check.get('session_changed')):
+            body.extend(['【MA10】无方向限制','已按新日线收盘时间重算'])
+        if check.get('verified') and body:
             feed=check['source'].removesuffix(' proxy').removesuffix(' cfd')
+            body.append('【日线来源】'+feed)
             if check.get('d1_offset_hours'):
-                feed+=f" 合成日线 UTC{check['d1_offset_hours']:+d}"
-            rows.append(f"   {feed} · {nz(check['close_utc'])} 收盘 {check['close']:,.2f} · MA10 {check['ma10']:,.2f}")
+                body.append(f"【合成日线】UTC{check['d1_offset_hours']:+d}")
+            body.extend(['【收盘时间】'+nz(check['close_utc'])+' NZ',
+                         f"【日线收盘】{check['close']:,.2f}",f"【MA10】{check['ma10']:,.2f}"])
         snap=snapshots.get(name)
         if snap and snap['buy_delta']:
             side='低于' if snap['pct']<0 else '高于'
-            rows.append(f"⚠️ {label} ｜ 当前价格{side}15分钟 MA200 超过2%（{snap['pct']:+.3f}%）")
+            body.extend([f'⚠️ 当前价格{side}15分钟 MA200 超过2%',f"【偏离】{snap['pct']:+.3f}%"])
+        if body:
+            if rows:
+                rows.append('')
+            rows.extend(['【品种】'+ASSET_LABELS.get(name,name),*body])
+    return rows
+
+
+def plan_rows(w, data, watch=False):
+    """Only render fields already computed by the strategy or its simulation."""
+    tf=DISPLAY_PERIODS.get(w['timeframe'],w['timeframe'])
+    rows=['【周期】'+tf,'【方向】'+side_cn(w['direction'])]
+    if not watch and w['score']<MIN_SCORE:
+        return ['旧计划跟踪',*rows,'【策略】'+MODES[w['mode']]]
+    rows.extend([f"【评分】{w['score']:g}/{w.get('score_max',10)}分",'【策略】'+MODES[w['mode']]])
+    if w.get('proxy_sim') and not watch:
+        rows.append('【类型】OANDA 独立模拟')
+    if w.get('double_price_exempt'):
+        rows.append('中轨和MA200不计分')
+    if w.get('ten_delta')==2:
+        rows.append('十日回踩')
+    if w.get('burst_delta'):
+        rows.append('放量反向+1')
+    if w.get('ma200_delta'):
+        rows.append(f"{'初始' if w.get('start') else ''}MA200{w['ma200_delta']:+d}")
+    if not watch and data.get('ma10_locks',{}).get(w['name']) not in (None,w['direction']):
+        rows.append('仅管理原仓，禁止加仓')
     return rows
 
 
@@ -3535,7 +3588,7 @@ def report(data,previous=None):
     if reminders:
         lines.extend(['',*reminders])
 
-    lines.extend(['',f'📈 推送 ≥{PUSH_MIN_SCORE}分 · 主计划 ≥{MIN_SCORE}分'])
+    lines.extend(['',f'【推送门槛】≥{PUSH_MIN_SCORE}分',f'【主计划】≥{MIN_SCORE}分'])
     # Show the actual source for crypto and mapped instruments. Never imply
     # that broker verification alone makes every symbol a CMC quote.
     for prefix,label in [(CMC_PREFIX,'CMC MT4'),('Coinbase ','Coinbase 现货'),('Yahoo Finance ','Yahoo 代理行情')]:
@@ -3544,65 +3597,49 @@ def report(data,previous=None):
         names=[ASSET_LABELS.get(a['name'],a['name']) for a in data.get('assets',[])
                if a.get('eligibility')=='主模拟' and a.get('proxy_source','').startswith(prefix)]
         if names:
-            summary=label+' ｜ '+'、'.join(names)
+            lines.extend(['','【行情】'+label,'【品种】'+'、'.join(names)])
             if prefix=='Coinbase ':
                 group=[a for a in data['assets'] if a.get('eligibility')=='主模拟'
                        and a.get('proxy_source','').startswith(prefix) and a.get('d1_offset_hours')]
                 if group:
                     shifted=group[0]
                     at=nz(shifted['candle_close_utc']['1d'])
-                    summary+=f" · 合成日线 UTC{shifted['d1_offset_hours']:+d} · {at} NZ 收盘"
-            lines.append(summary)
+                    lines.extend([f"【合成日线】UTC{shifted['d1_offset_hours']:+d}",f"【收盘时间】{at} NZ"])
     for group,label in [('OANDA独立模拟','OANDA 独立模拟行情'),('仅观察','仅观察行情')]:
         names=[ASSET_LABELS.get(a['name'],a['name']) for a in data.get('assets',[]) if a.get('eligibility')==group]
         if names:
-            lines.append(label+' ｜ '+'、'.join(names))
+            lines.extend(['','【行情】'+label,'【品种】'+'、'.join(names)])
     buckets={}
     def emit(w,*rows):
-        buckets.setdefault((w['name'],w['proxy_source']),[]).extend(rows)
-    def short(w,watch=False):
-        tf=TF_LABELS.get(w['timeframe'],w['timeframe'])
-        detail=f"{tf} {side_cn(w['direction'])}"
-        if not watch and w['score']<MIN_SCORE:
-            return '旧计划跟踪 · '+detail+' '+MODES[w['mode']]
-        label=f"{detail} {w['score']:g}/{w.get('score_max',10)}分 {MODES[w['mode']]}"
-        if w.get('proxy_sim') and not watch:
-            label+=' · OANDA 独立模拟'
-        if w.get('double_price_exempt'):
-            label+=' · 中轨和MA200不计分'
-        if w.get('ten_delta')==2:
-            label+=' · 十日回踩'
-        if w.get('burst_delta'):
-            label+=' · 放量反向+1'
-        if w.get('ma200_delta'):
-            label+=f" · {'初始' if w.get('start') else ''}MA200{w['ma200_delta']:+d}"
-        if not watch and data.get('ma10_locks',{}).get(w['name']) not in (None,w['direction']):
-            label+=' · 仅管理原仓，禁止加仓'
-        return label
+        section=buckets.setdefault((w['name'],w['proxy_source']),[])
+        if section:
+            section.append('')
+        section.extend(rows)
     for w in data.get('changes',[]):
-        after='（此前已到TP1）' if w.get('tp1_hit') and w['status'] not in ('TP1','TP2') else ''
         reason=w['status']
+        outcome=[]
+        if w.get('tp1_hit') and reason not in ('TP1','TP2'):
+            outcome.append('此前已到TP1')
         if is_scaled(w):
             if w.get('missing_fill'):
-                reason+='，请立即核对实际持仓'
+                outcome.append('请立即核对实际持仓')
             elif reason=='已过期':
                 reason='到期清仓'
             if w.get('exit_price') is not None:
-                reason+=' @ '+format_price(w['exit_price'],w['name'])
+                outcome.append('【模拟退出价】'+format_price(w['exit_price'],w['name']))
         if w.get('stop_gap'):
             reason=reason.replace('回到成本线','越过移动止损')
-            reason+='（越过SL '+format_price(w['stop_gap']['stop'],w['name'])+'，按首个可见价模拟）'
+            outcome.extend(['【越过止损】SL '+format_price(w['stop_gap']['stop'],w['name']),
+                            '按首个可见价模拟'])
         if w.get('net_r') is not None:
-            reason+=f" ｜ 净 {w['net_r']:+.2f}R"
-        emit(w,'结束 · '+short(w)+' · '+reason+after,level_line(w,'原入场'))
+            outcome.append(f"【净结果】{w['net_r']:+.2f}R")
+        emit(w,'【状态】结束','【结果】'+reason,*outcome,*plan_rows(w,data),level_line(w,'原入场'))
     for w in data.get('tracked',[]):
-        mark=w['status']
-        if mark=='TP1首次触及':
-            mark='余仓跟踪'
-        if w.get('tp1_hit') and 'TP1' not in mark and mark!='余仓跟踪':
-            mark+=' · TP1后余仓'
+        mark='余仓跟踪' if w['status']=='TP1首次触及' else w['status']
         extra=position_lines(w,data.get('position_alerts',[]))
-        emit(w,mark+' · '+short(w),level_line(w),*extra)
+        if w.get('tp1_hit') and 'TP1' not in mark and mark!='余仓跟踪':
+            extra.insert(0,'TP1后余仓')
+        emit(w,'【状态】'+mark,*plan_rows(w,data),level_line(w),*extra)
     # A continuing observation uses the saved fill and adjusted stop, not a
     # fresh hypothetical entry every time a new quote arrives.
     paper=data.get('notification_state',{}).get('paper_tracked',{})
@@ -3614,55 +3651,65 @@ def report(data,previous=None):
         p=paper.get(key) if w.get('paper_only') else None
         matched=p and p.get('signature')==signature(w)
         reason=w.get('entry_issue') or '待确认'
+        info=['【说明】'+reason]
         if matched:
             covered.add(key)
             if p.get('tp1_hit'):
-                reason+=' · TP1已触及'
-        emit(w,'👀 '+w['status']+' · '+short(w,watch=True)+' · '+reason,
+                info.append('TP1已触及')
+        emit(w,'👀 '+w['status'],*plan_rows(w,data,watch=True),*info,
              level_line(p if matched else w))
     for p in [*paper.values(),*data.get('paper_changes',[])]:
         if track_key(p) in covered:
             continue
         ended=bool(p.get('ended_utc'))
         mark='独立模拟结束' if ended else '独立模拟跟踪'
-        status=p['status']
-        if not ended and p.get('tp1_hit') and 'TP1' not in status:
-            status+=' · TP1已触及'
+        info=['【状态】'+p['status']]
+        if not ended and p.get('tp1_hit') and 'TP1' not in p['status']:
+            info.append('TP1已触及')
         if not ended and data.get('ma10_locks',{}).get(p['name']) not in (None,p['direction']):
-            status+=' · 仅管理原模拟，禁止加仓'
+            info.append('仅管理原模拟，禁止加仓')
         if ended and p.get('stop_gap'):
-            status+=f"（跳过止损，首个可见价 {format_price(p['exit_price'],p['name'])}）"
+            info.extend(['跳过止损','【首个可见价】'+format_price(p['exit_price'],p['name'])])
         if ended and p.get('net_r') is not None:
-            status+=f" ｜ 净 {p['net_r']:+.2f}R"
-        emit(p,'👀 '+mark+' · '+short(p,watch=True)+' · '+status,
+            info.append(f"【净结果】{p['net_r']:+.2f}R")
+        emit(p,'👀 '+mark,*plan_rows(p,data,watch=True),*info,
              level_line(p,'原入场' if ended else '参考入场'))
     for c in data.get('conflicts',[]):
         parts=[]
         for direction,values in c['sides'].items():
             for x in values:
                 if x['score']>=PUSH_MIN_SCORE:
-                    parts.append(side_cn(direction)+' '+MODES[x['mode']]+f"{x['score']:g}分")
-                    parts.append(level_line(dict(x,name=c['name'])))
+                    parts.extend(['','【方向】'+side_cn(direction),'【策略】'+MODES[x['mode']],
+                                  f"【评分】{x['score']:g}分",level_line(dict(x,name=c['name']))])
         if parts and not all_paused:
-            emit(c,'⚖️ '+c['timeframe']+' 多空冲突，仅观察',*parts)
+            emit(c,'⚖️ 多空冲突，仅观察','【周期】'+DISPLAY_PERIODS.get(c['timeframe'],c['timeframe']),*parts)
+    by_name={a['name']:a for a in data.get('assets',[]) if a.get('name')}
     for (name,source),rows in buckets.items():
         label=ASSET_LABELS.get(name,name)
-        # Keep the exact feed next to any quoted prices, not in every empty report.
-        lines.append('📌 '+label+' ｜ '+source)
-        lines.extend(rows)
+        lines.extend(['','📌 '+label,'【行情】'+source,*rows])
+        # Older plans can use a different feed. Never borrow directions from that new feed.
+        item=by_name.get(name)
+        if item and item.get('timeframe_sources',{}).get('4h')==source:
+            frames=bias_frames(item,data)
+            kind,note=market_bias(item,data,frames)
+            if kind!='待核实' and note!='多空冲突':
+                lines.extend(['【已收盘K线】',*direction_rows(frames)])
+    if buckets:
+        lines.append('')
     if any(is_scaled(w) for w in data.get('tracked',[])+data.get('changes',[])):
-        lines.append('仅模拟提醒，实际仓位与止损需手动核对。CMC 成交价及费用未核实。')
+        lines.extend(['仅模拟提醒，实际仓位与止损需手动核对。','CMC 成交价及费用未核实。'])
     elif any(src.startswith(CMC_PREFIX) for _,src in buckets):
         lines.append('MT4 按 Bid 估算，实际成交价及费用需自行核对。')
     elif buckets:
         lines.append('参考价来自代理行情，未核实 CMC 成交价及费用。')
     if not buckets:
+        lines.append('')
         if not all_paused and data.get('assets') and all(a.get('eligibility')=='仅观察' for a in data['assets']):
             lines.append('本轮只有观察行情，未建立模拟计划。')
         elif not all_paused and any(a.get('screen_reason')=='行情不完整、过期或休市' for a in data.get('assets',[])):
             lines.append('本轮未产生新计划。')
         else:
-            lines.append(('本轮暂停新增信号。' if all_paused else '暂无符合条件的交易机会。')+'暂无可用止盈止损点位。')
+            lines.extend(['本轮暂停新增信号。' if all_paused else '暂无符合条件的交易机会。','暂无可用止盈止损点位。'])
     lines.extend(bias_lines(data,{name for name,_ in buckets}))
     lines.extend(study_lines(data))
     return '\n'.join(lines)+'\n'
