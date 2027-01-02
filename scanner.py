@@ -1,4 +1,4 @@
-"""胜利循环 V6.9.0. Research only, with no broker orders or position queries.
+"""胜利循环 V6.9.1. Research only, with no broker orders or position queries.
 
 自主推荐
 每轮在主计划门槛下方独立列出最多一个限价方案，不使用评分、MA10 限制或主计划的持仓状态。
@@ -20,7 +20,9 @@ reports/latest.json 的 autonomous 记录当轮筛选结果。价格以标注的
 历史回放仅对来源标签以 Coinbase 空格开头的 BTC、ETH 数据应用合成日线的偏移。
 
 手机或 iPad 升级
-只覆盖仓库根目录的 scanner.py，保留原报告、定时任务和持仓监控。新运行的标题应显示 V6.9.0。
+常规 Telegram 推送请覆盖根目录的 telegram_send.py，兼容 V6.9.0 的旧标题。
+同步覆盖 scanner.py 后，本地报告和独立提醒也使用双红点标题，扫描版本显示 V6.9.1。
+保留原报告、定时任务和持仓监控。
 MA10 只看已收盘日线。收盘确认反向穿越的当天重新计为 Day 1，接下来的 Day 2 限制新计划方向。
 没有反向确认时最多延续至 Day 3。单纯盘中刺穿不翻向。待核实和数据异常汇总只保留在后台。
 
@@ -110,7 +112,7 @@ def volume_allowed(name,d):
         return False
     return name != 'NZD/USD' and (name not in INDEX_FUTURES or (d.attrs.get('futures',False) or d.attrs.get('etf',False)))
 
-VERSION = "V6.9.0"
+VERSION = "V6.9.1"
 TF = {'15m': 900, '1h': 3600, '1d': 86400}
 SECONDS = {'15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
 PUSH_MIN_SCORE = 9  # Inclusive final score for the scheduled report.
@@ -2545,7 +2547,7 @@ def pair_alerts(name,bars,state,now):
             order=mirror_pair(d.iloc[i-1],d.iloc[i])
             if order:
                 feed=d.attrs.get('proxy_source','')
-                rows=['🔄 出现反转组合','【品种】'+ASSET_LABELS.get(name,name),
+                rows=['🔴 出现反转组合 🔴','【品种】'+ASSET_LABELS.get(name,name),
                       '【周期】'+PAIR_LABELS[tf], '【形态】'+order,
                       '【收盘时间】'+nz(end)+' NZ']
                 if feed.startswith('Hyperliquid '):
@@ -3952,6 +3954,20 @@ def demo_tp1():
     return '演示数据，不是当前行情\n'+out['tp1_alerts'][0]['text']
 
 
+# Keep the optional direct channel usable with just scanner.py installed.
+def telegram_payload(chat_id, text):
+    """Telegram entity positions are UTF-16 code units within each message."""
+    payload = {'chat_id': chat_id, 'text': text}
+    bold = [
+        {'type': 'bold', 'offset': len(text[:m.start(1)].encode('utf-16-le')) // 2,
+         'length': len(m.group(1).encode('utf-16-le')) // 2}
+        for m in re.finditer(r'(?m)^🔴 (出现反转组合) 🔴(?=\r?$)', text)
+    ]
+    if bold:
+        payload['entities'] = bold
+    return payload
+
+
 def post_notice(text):
     """Opt-in second channel. Never include the token or HTTP body in reports."""
     token=os.environ.get('TELEGRAM_BOT_TOKEN','').strip()
@@ -3960,7 +3976,7 @@ def post_notice(text):
         return 'missing_settings'
     try:
         response=requests.post('https://api.telegram.org/bot'+token+'/sendMessage',
-                               json={'chat_id':cid,'text':text},timeout=8,allow_redirects=False)
+                               json=telegram_payload(cid,text),timeout=8,allow_redirects=False)
         if response.status_code==200 and response.json().get('ok') is True:
             return 'sent'
         return 'rejected'
