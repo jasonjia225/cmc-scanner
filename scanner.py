@@ -1,4 +1,11 @@
-"""胜利循环 V6.8.2. Research only, with no broker orders or position queries.
+"""胜利循环 V6.9.0. Research only, with no broker orders or position queries.
+
+自主推荐
+每轮在主计划门槛下方独立列出最多一个限价方案，不使用评分、MA10 限制或主计划的持仓状态。
+按 4 小时和 1 小时趋势选择方向，等待 15 分钟突破后回踩或均线附近的转向确认。只读已有的同源行情。
+用显示价位和往返模拟成本计算净回报与净风险，至少达到 2 倍。信号在下一根 15 分钟线收盘时失效。
+此栏目使用本地规则，无需模型密钥。不下单、不推算成交、不计入旧模拟和回测，不影响原有提醒。
+reports/latest.json 的 autonomous 记录当轮筛选结果。价格以标注的数据源为准，实际价格及费用需核对。
 
 手机竖排报告
 每个周期和每个价格单独一行。30分钟方向仅用于显示，使用相同来源已收盘的15分钟K线两两合成。
@@ -13,7 +20,7 @@
 历史回放仅对来源标签以 Coinbase 空格开头的 BTC、ETH 数据应用合成日线的偏移。
 
 手机或 iPad 升级
-只覆盖仓库根目录的 scanner.py，保留原报告、定时任务和持仓监控。新运行的标题应显示 V6.8.2。
+只覆盖仓库根目录的 scanner.py，保留原报告、定时任务和持仓监控。新运行的标题应显示 V6.9.0。
 MA10 只看已收盘日线。收盘确认反向穿越的当天重新计为 Day 1，接下来的 Day 2 限制新计划方向。
 没有反向确认时最多延续至 Day 3。单纯盘中刺穿不翻向。待核实和数据异常汇总只保留在后台。
 
@@ -103,7 +110,7 @@ def volume_allowed(name,d):
         return False
     return name != 'NZD/USD' and (name not in INDEX_FUTURES or (d.attrs.get('futures',False) or d.attrs.get('etf',False)))
 
-VERSION = "V6.8.2"
+VERSION = "V6.9.0"
 TF = {'15m': 900, '1h': 3600, '1d': 86400}
 SECONDS = {'15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
 PUSH_MIN_SCORE = 9  # Inclusive final score for the scheduled report.
@@ -3133,6 +3140,154 @@ def fetch_asset(name,symbol,source,preferred=None):
     return item,bars
 
 
+
+# Independent, single-scan ideas. This module never reads the scored candidates,
+# MA10 locks, simulation state or performance. It also never sends orders.
+IDEA_MIN_RR = 2.0
+
+
+def independent_setup(name,src,bars,q,costs):
+    """One limit idea on completed candles, in the feed's price units.
+
+    Reflect prices for shorts so that favourable moves always increase the
+    working price. Only use the observed quote to check reachability and costs.
+    """
+    d,h,f=(bars[tf] for tf in ('15m','1h','4h'))
+    m=d.iloc[-1]
+    h1,h4=h.iloc[-1],f.iloc[-1]
+    atr=float(m['_atr'])
+    if not math.isfinite(atr) or atr<=0:
+        return None
+    sign=1 if h1.close>h1['_ema20'] else -1
+    trend=[h1.close-h1['_ema20'],h1['_ema20']-h1['_ema50'],
+           h1['_ema20']-h['_ema20'].iloc[-4],h4.close-h4['_ema20'],
+           h4['_ema20']-f['_ema20'].iloc[-4]]
+    if not all(math.isfinite(x) and sign*x>0 for x in trend):
+        return None
+
+    highs,lows=(d.high,d.low) if sign==1 else (-d.low,-d.high)
+    hi,lo=float(highs.iloc[-1]),float(lows.iloc[-1])
+    close,opening,avg=sign*float(m.close),sign*float(m.open),sign*float(m['_ema20'])
+    # A directional close in the top 40% of its range, no spike chasing.
+    if not (0<hi-lo<=2.2*atr and close-opening>=.2*atr and
+            close>=hi-.40*(hi-lo) and close>avg):
+        return None
+    ceiling=float(highs.iloc[-17:-1].max())
+    base=float(lows.iloc[-17:-1].min())
+    pad=.15*atr
+    if close>=ceiling+.05*atr:
+        # Wait at the broken 4-hour channel edge. Project part of its width.
+        method='breakout'
+        entry=ceiling+.04*atr
+        stop=min(lo-.20*atr,entry-.85*atr)
+        target=entry+min(.8*(ceiling-base),4.5*atr)
+    else:
+        # Pullback and recovery at EMA20. Take profit before the prior extreme.
+        tests=lows.iloc[-3:]-sign*d['_ema20'].iloc[-3:]
+        if tests.min()>.20*atr or tests.min() < -1.2*atr or close<=sign*d.close.iloc[-2]:
+            return None
+        method='pullback'
+        entry=(close+avg)/2
+        stop=min(float(lows.iloc[-3:].min())-.20*atr,entry-.85*atr)
+        target=min(ceiling-pad,entry+4.5*atr)
+
+    # Confirmed hourly pivots only. No projected move through a nearby obstacle.
+    levels=(h.high if sign==1 else -h.low).iloc[-48:]
+    peaks=levels[(levels==levels.rolling(5,center=True).max()) & (levels>close)]
+    if len(peaks):
+        target=min(target,float(peaks.min())-pad)
+    digits=3 if name=='Silver - Cash' or (name=='Crude Oil West Texas - Cash'
+                and src.startswith(('OANDA ',CMC_PREFIX))) else 2
+    entry,stop,target=[round(float(x),digits) for x in (entry,stop,target)]
+    current=sign*float(q['price'])
+    # These are reference limit levels. Never suggest chasing through a target,
+    # entering after invalidation, or a limit already marketable at the quote.
+    touch=sign*float(q.get('ask' if sign==1 else 'bid',q['price']))
+    if not (stop<entry<min(touch,current) and max(touch,current,close)<target
+            and .03*atr<=current-entry<=.9*atr and abs(current-close)<=.6*atr
+            and .70*atr<=entry-stop<=2*atr and
+            all(math.isfinite(p) and sign*p>0 for p in (entry,stop,target))):
+        return None
+    spread=entry_spread(q)
+    if spread is None:
+        return None
+    cost=round_trip(sign*entry,spread,costs['fee_floor_bps'],costs['slip_bps'])
+    risk=entry-stop+cost
+    reward=target-entry-cost
+    if not (math.isfinite(cost) and cost>=0 and reward>=IDEA_MIN_RR*risk):
+        return None
+    closed=d.index[-1]+pd.Timedelta(minutes=15)
+    return dict(name=name,proxy_source=src,direction='Buy' if sign==1 else 'Sell',
+                method=method,reference_entry=sign*entry,reference_stop=sign*stop,
+                reference_target=sign*target,price_digits=digits,
+                cost_points=cost,risk_points=risk,reward_points=reward,risk_reward=reward/risk,
+                quote_utc=iso(q['utc']),quote_price=float(q['price']),
+                trigger_close_utc=iso(closed),valid_until_utc=iso(closed+pd.Timedelta(minutes=15)))
+
+
+def independent_feed_ok(name,src,bars,q,now):
+    """Check only the timeframes used here, including freshness at scan end."""
+    if (' etf ' in src or ' twelve ' in src or not q or q.get('source')!=src
+            or q.get('tradeable') is False or entry_spread(q) is None):
+        return False
+    for tf in ('15m','1h','4h'):
+        d=bars.get(tf)
+        if (d is None or len(d)<60 or d.attrs.get('proxy_source')!=src or not fresh_bar(d,tf,now)
+                or not d.index.is_monotonic_increasing or not d.index.is_unique):
+            return False
+    d=bars['15m']
+    close=d.index[-1]+pd.Timedelta(minutes=15)
+    # A missing bar in the 16-candle channel can create a false breakout.
+    steps=d.index[-17:].to_series().diff().iloc[1:]
+    if (not quote_ok(q,now,close) or now>=close+pd.Timedelta(minutes=14)
+            or not steps.eq(pd.Timedelta(minutes=15)).all()):
+        return False
+    if src.startswith('OANDA '):
+        ticker=(OANDA_COMMODITIES|OANDA_INDEX).get(name)
+        if not ticker or src!='OANDA '+ticker+' cfd proxy' or q.get('tradeable') is not True:
+            return False
+    if src.startswith(('OANDA ',CMC_PREFIX)):
+        return (q.get('bid') is not None and q.get('ask') is not None
+                and float(q['bid'])<=float(q['price'])<=float(q['ask']))
+    return True
+
+
+def autonomous_review(feeds,now,book,models):
+    """Rank valid ideas by net reward per unit of net risk, stable in watchlist order."""
+    result={'plan':None,'checks':{},'qualified':0,'paused':False}
+    if not models or not book.get('ok'):
+        result['paused']=True
+        return result
+    for name,src,bars,q in feeds:
+        checks=result['checks']
+        try:
+            if name not in models or block_event(name,now,book):
+                checks[name]='暂停新增'
+                continue
+            if not independent_feed_ok(name,src,bars,q,now):
+                checks[name]='行情不适用'
+                continue
+            expiry=bars['15m'].index[-1]+pd.Timedelta(minutes=30)
+            # Do not issue a limit that would remain valid into a news blackout.
+            if block_event(name,expiry,book) or any(
+                    w['cc'] in market_codes(name) and now<w['start']<=expiry for w in windows(book)):
+                checks[name]='入场时段与暂停窗口重叠'
+                continue
+            plan=independent_setup(name,src,bars,q,models[name])
+            if plan is None:
+                checks[name]='形态、入场距离或净回报不符合'
+                continue
+            checks[name]='符合'
+            result['qualified']+=1
+            if result['plan'] is None or plan['risk_reward']>result['plan']['risk_reward']:
+                result['plan']=plan
+        except (KeyError,IndexError,TypeError,AttributeError,ValueError,ArithmeticError) as exc:
+            # A bad input for one idea must never interrupt existing trade alerts.
+            checks[name]='无法计算 '+type(exc).__name__
+    result['paused']=bool(feeds) and all(v=='暂停新增' for v in result['checks'].values())
+    return result
+
+
 def scan(previous=None):
     cmc_connection.cache_clear()
     now=utc()
@@ -3170,6 +3325,7 @@ def scan(previous=None):
         state[section]={k:v for k,v in state.get(section,{}).items() if k.split('|')[0] in keep}
     study=study_state(state)
     study['open']={k:v for k,v in study['open'].items() if v.get('name') in keep}
+    idea_feeds=[]
     for name,symbol,default in ASSETS:
         pinned=next((p['proxy_source'] for p in state['tracked'].values() if p['name']==name),None)
         try:
@@ -3209,9 +3365,9 @@ def scan(previous=None):
         offset=len(out['watch_candidates'])
         for src,subset in sorted(groups.items(),key=lambda kv:(kv[0] not in primary_sources,'1d' not in kv[1])):
             def get_quote():
-                if src in quotes:
-                    return quotes[src]
-                return latest_quote(name,symbol,src) if subset else None
+                if src not in quotes:
+                    quotes[src]=latest_quote(name,symbol,src) if subset else None
+                return quotes[src]
             old_feed=src not in primary_sources
             process(name,src,subset,utc(),state,out,get_quote,live=True,exit_only=old_feed,
                     seeds=[] if old_feed else None,ten=None if out['ten_day_enabled'] else TEN_OFF)
@@ -3242,8 +3398,10 @@ def scan(previous=None):
             if half:
                 item['display_30m']=half
         out['assets'].append(item)
+        idea_feeds.append((name,primary,groups.get(primary,{}),quotes.get(primary)))
     finished=utc()
     out['scan_utc']=iso(finished)
+    out['autonomous']=autonomous_review(idea_feeds,finished,out['calendar'],out['costs_by_asset'])
     out['news_alerts']=news_alerts(out['calendar'],state,finished)
     # An event may expire while the other instruments are downloading.
     out['blocks']=[b for b in out.get('blocks',[]) if ' ｜ 暂停新增至 ' not in b or
@@ -3546,6 +3704,46 @@ def plan_rows(w, data, watch=False):
     return rows
 
 
+
+def autonomous_lines(data,paused=False):
+    section=['💡 自主推荐']
+    review=data.get('autonomous',{})
+    plan=review.get('plan')
+    if paused or review.get('paused'):
+        return section+['本轮暂停推荐。']
+    if not plan or not (utc(plan['trigger_close_utc'])<=utc(data['scan_utc'])<utc(plan['valid_until_utc'])):
+        return section+['本轮观望。']
+    name=plan['name']
+    label=ASSET_LABELS.get(name,name)
+    src=plan['proxy_source']
+    feed=('Coinbase 现货' if src.startswith('Coinbase ') else
+          'OANDA 参考' if src.startswith('OANDA ') else
+          'Yahoo 期货参考' if src.startswith('Yahoo ') and 'futures' in src else
+          'Yahoo 指数参考' if src.startswith('Yahoo ') else src)
+    buy=plan['direction']=='Buy'
+    if plan['method']=='breakout':
+        action='突破后等回踩' if buy else '跌破后等反抽'
+    else:
+        action='回踩 EMA20 企稳' if buy else '反抽 EMA20 受阻'
+    def price(field):
+        return format(plan[field],f",.{plan['price_digits']}f")
+    section.extend([BIAS_ICONS.get(label,'▪️')+' '+label+'（'+feed+'）',
+                    '【方向】'+('🟢 做多' if buy else '🔴 做空'),
+                    '【依据】1小时、4小时同向',
+                    '【入场条件】15分钟'+action,
+                    '【入场价】'+price('reference_entry')+'（限价）',
+                    '【出场目标】'+price('reference_target'),
+                    '【止损】'+price('reference_stop'),
+                    f"【风险回报比】1:{plan['risk_reward']:.2f}（已计预估成本）",
+                    '【入场截止】'+nz(plan['valid_until_utc'])+' NZ',
+                    '仅供模拟，未成交到期作废。'])
+    if data.get('ma10_locks',{}).get(name) not in (None,plan['direction']):
+        section.append('⚠️ 与主计划 MA10 限制方向相反。')
+    if any(p['name']==name and p['direction']!=plan['direction'] for p in data.get('tracked',[])):
+        section.append('⚠️ 与跟踪中的主计划反向，不自动反手。')
+    return section
+
+
 def report(data,previous=None):
     """Compact push text. The full state, statistics and diagnostics stay in JSON."""
     lines=['📊 胜利循环 '+VERSION, nz(data['scan_utc'])+' 新西兰时间']
@@ -3589,26 +3787,8 @@ def report(data,previous=None):
         lines.extend(['',*reminders])
 
     lines.extend(['',f'【推送门槛】≥{PUSH_MIN_SCORE}分',f'【主计划】≥{MIN_SCORE}分'])
-    # Show the actual source for crypto and mapped instruments. Never imply
-    # that broker verification alone makes every symbol a CMC quote.
-    for prefix,label in [(CMC_PREFIX,'CMC MT4'),('Coinbase ','Coinbase 现货'),('Yahoo Finance ','Yahoo 代理行情')]:
-        if prefix=='Yahoo Finance ' and not data.get('cmc_mt4'):
-            continue
-        names=[ASSET_LABELS.get(a['name'],a['name']) for a in data.get('assets',[])
-               if a.get('eligibility')=='主模拟' and a.get('proxy_source','').startswith(prefix)]
-        if names:
-            lines.extend(['','【行情】'+label,'【品种】'+'、'.join(names)])
-            if prefix=='Coinbase ':
-                group=[a for a in data['assets'] if a.get('eligibility')=='主模拟'
-                       and a.get('proxy_source','').startswith(prefix) and a.get('d1_offset_hours')]
-                if group:
-                    shifted=group[0]
-                    at=nz(shifted['candle_close_utc']['1d'])
-                    lines.extend([f"【合成日线】UTC{shifted['d1_offset_hours']:+d}",f"【收盘时间】{at} NZ"])
-    for group,label in [('OANDA独立模拟','OANDA 独立模拟行情'),('仅观察','仅观察行情')]:
-        names=[ASSET_LABELS.get(a['name'],a['name']) for a in data.get('assets',[]) if a.get('eligibility')==group]
-        if names:
-            lines.extend(['','【行情】'+label,'【品种】'+'、'.join(names)])
+    # Keep feed metadata in latest.json, MA10 evidence and individual trade details.
+    lines.extend(['',*autonomous_lines(data,all_paused)])
     buckets={}
     def emit(w,*rows):
         section=buckets.setdefault((w['name'],w['proxy_source']),[])
@@ -3684,6 +3864,8 @@ def report(data,previous=None):
         if parts and not all_paused:
             emit(c,'⚖️ 多空冲突，仅观察','【周期】'+DISPLAY_PERIODS.get(c['timeframe'],c['timeframe']),*parts)
     by_name={a['name']:a for a in data.get('assets',[]) if a.get('name')}
+    if buckets and not all_paused and data.get('autonomous',{}).get('plan'):
+        lines.extend(['','📋 评分信号与跟踪'])
     for (name,source),rows in buckets.items():
         label=ASSET_LABELS.get(name,name)
         lines.extend(['','📌 '+label,'【行情】'+source,*rows])
@@ -3704,12 +3886,14 @@ def report(data,previous=None):
         lines.append('参考价来自代理行情，未核实 CMC 成交价及费用。')
     if not buckets:
         lines.append('')
-        if not all_paused and data.get('assets') and all(a.get('eligibility')=='仅观察' for a in data['assets']):
+        if not all_paused and data.get('autonomous',{}).get('plan'):
+            lines.append('原评分系统本轮无新增计划。')
+        elif not all_paused and data.get('assets') and all(a.get('eligibility')=='仅观察' for a in data['assets']):
             lines.append('本轮只有观察行情，未建立模拟计划。')
         elif not all_paused and any(a.get('screen_reason')=='行情不完整、过期或休市' for a in data.get('assets',[])):
             lines.append('本轮未产生新计划。')
         else:
-            lines.extend(['本轮暂停新增信号。' if all_paused else '暂无符合条件的交易机会。','暂无可用止盈止损点位。'])
+            lines.append('本轮暂停新增信号。' if all_paused else '原评分系统暂无符合条件的交易机会。')
     lines.extend(bias_lines(data,{name for name,_ in buckets}))
     lines.extend(study_lines(data))
     return '\n'.join(lines)+'\n'
