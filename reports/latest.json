@@ -2,7 +2,7 @@
   "version": "V6.9.0",
   "min_score": 10,
   "push_min_score": 9,
-  "scan_utc": "2027-01-02T10:16:02.205445Z",
+  "scan_utc": "2027-01-02T10:31:20.692138Z",
   "timezone": "UTC",
   "type": "public_proxy_research_only",
   "cmc_quotes_verified": false,
@@ -397,24 +397,24 @@
         "1d": true
       },
       "candle_close_utc": {
-        "15m": "2027-01-02T10:15:00Z",
+        "15m": "2027-01-02T10:30:00Z",
         "1h": "2027-01-02T10:00:00Z",
         "4h": "2027-01-02T08:00:00Z",
         "1d": "2027-01-01T22:00:00Z"
       },
-      "last_complete_candle_utc": "2027-01-02T10:15:00Z",
+      "last_complete_candle_utc": "2027-01-02T10:30:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 46974.79,
-          "ema20": 46934.17379491111,
-          "ema50": 47249.96519297873,
-          "rsi14": 49.54093785881499,
-          "atr14": 161.6801929929773,
+          "close": 47192.0,
+          "ema20": 46958.72867158624,
+          "ema50": 47247.69204815603,
+          "rsi14": 59.05439122272703,
+          "atr14": 168.0001792077649,
           "support20": 46651.0,
           "resistance20": 47043.87,
           "bars": 1200,
-          "adx14": 38.23950389728184
+          "adx14": 36.10218736393189
         },
         "1h": {
           "close": 46882.3,
@@ -494,9 +494,9 @@
       "eligibility": "主模拟",
       "screen_reason": "无达标新候选",
       "display_30m": {
-        "direction": "Sell",
+        "direction": "Flat",
         "source": "Coinbase BTC-USD spot",
-        "close_utc": "2027-01-02T10:00:00Z"
+        "close_utc": "2027-01-02T10:30:00Z"
       }
     },
     {
@@ -510,24 +510,24 @@
         "1d": true
       },
       "candle_close_utc": {
-        "15m": "2027-01-02T10:15:00Z",
+        "15m": "2027-01-02T10:30:00Z",
         "1h": "2027-01-02T10:00:00Z",
         "4h": "2027-01-02T08:00:00Z",
         "1d": "2027-01-01T22:00:00Z"
       },
-      "last_complete_candle_utc": "2027-01-02T10:15:00Z",
+      "last_complete_candle_utc": "2027-01-02T10:30:00Z",
       "errors": {},
       "metrics": {
         "15m": {
-          "close": 1522.55,
-          "ema20": 1525.5019080997731,
-          "ema50": 1540.3996068465126,
-          "rsi14": 41.732428026481344,
-          "atr14": 5.90810694650393,
+          "close": 1527.3,
+          "ema20": 1525.6731549474137,
+          "ema50": 1539.8858967741005,
+          "rsi14": 48.51270968750897,
+          "atr14": 5.98252787889651,
           "support20": 1512.12,
-          "resistance20": 1532.81,
+          "resistance20": 1532.68,
           "bars": 1200,
-          "adx14": 46.41505739719942
+          "adx14": 44.23638902770655
         },
         "1h": {
           "close": 1519.56,
@@ -609,7 +609,7 @@
       "display_30m": {
         "direction": "Sell",
         "source": "Coinbase ETH-USD spot",
-        "close_utc": "2027-01-02T10:00:00Z"
+        "close_utc": "2027-01-02T10:30:00Z"
       }
     },
     {
@@ -1089,12 +1089,12 @@
     "Ethereum (USD)|Coinbase ETH-USD spot": {
       "direction": null,
       "frames": {
-        "15m": "Sell",
+        "15m": "Flat",
         "1h": "Sell",
         "4h": "Flat",
         "1d": "Flat"
       },
-      "status": "周期分歧或震荡",
+      "status": "方向证据不足",
       "reversal": false,
       "anchor": "Buy",
       "anchor_utc": "2027-01-01T20:45:55.746960Z",
@@ -1224,12 +1224,12 @@
       "Ethereum (USD)|Coinbase ETH-USD spot": {
         "direction": null,
         "frames": {
-          "15m": "Sell",
+          "15m": "Flat",
           "1h": "Sell",
           "4h": "Flat",
           "1d": "Flat"
         },
-        "status": "周期分歧或震荡",
+        "status": "方向证据不足",
         "reversal": false,
         "anchor": "Buy",
         "anchor_utc": "2027-01-01T20:45:55.746960Z",
@@ -1512,28 +1512,28 @@
       }
     },
     "pair_last_close": {
-      "US NDAQ 100 - Cash|15m": "2027-01-02T10:15:00Z",
-      "US NDAQ 100 - Cash|30m": "2027-01-02T10:00:00Z",
+      "US NDAQ 100 - Cash|15m": "2027-01-02T10:30:00Z",
+      "US NDAQ 100 - Cash|30m": "2027-01-02T10:30:00Z",
       "US NDAQ 100 - Cash|1h": "2027-01-02T10:00:00Z",
       "US NDAQ 100 - Cash|4h": "2027-01-02T08:00:00Z",
       "US NDAQ 100 - Cash|1d": "2027-01-01T00:00:00Z",
-      "Gold - Cash|15m": "2027-01-02T10:15:00Z",
-      "Gold - Cash|30m": "2027-01-02T10:00:00Z",
+      "Gold - Cash|15m": "2027-01-02T10:30:00Z",
+      "Gold - Cash|30m": "2027-01-02T10:30:00Z",
       "Gold - Cash|1h": "2027-01-02T10:00:00Z",
       "Gold - Cash|4h": "2027-01-02T08:00:00Z",
       "Gold - Cash|1d": "2027-01-01T00:00:00Z",
-      "Silver - Cash|15m": "2027-01-02T10:15:00Z",
-      "Silver - Cash|30m": "2027-01-02T10:00:00Z",
+      "Silver - Cash|15m": "2027-01-02T10:30:00Z",
+      "Silver - Cash|30m": "2027-01-02T10:30:00Z",
       "Silver - Cash|1h": "2027-01-02T10:00:00Z",
       "Silver - Cash|4h": "2027-01-02T08:00:00Z",
       "Silver - Cash|1d": "2027-01-01T00:00:00Z",
-      "Bitcoin (USD)|15m": "2027-01-02T10:15:00Z",
-      "Bitcoin (USD)|30m": "2027-01-02T10:00:00Z",
+      "Bitcoin (USD)|15m": "2027-01-02T10:30:00Z",
+      "Bitcoin (USD)|30m": "2027-01-02T10:30:00Z",
       "Bitcoin (USD)|1h": "2027-01-02T10:00:00Z",
       "Bitcoin (USD)|4h": "2027-01-02T08:00:00Z",
       "Bitcoin (USD)|1d": "2027-01-01T22:00:00Z",
-      "Ethereum (USD)|15m": "2027-01-02T10:15:00Z",
-      "Ethereum (USD)|30m": "2027-01-02T10:00:00Z",
+      "Ethereum (USD)|15m": "2027-01-02T10:30:00Z",
+      "Ethereum (USD)|30m": "2027-01-02T10:30:00Z",
       "Ethereum (USD)|1h": "2027-01-02T10:00:00Z",
       "Ethereum (USD)|4h": "2027-01-02T08:00:00Z",
       "Ethereum (USD)|1d": "2027-01-01T22:00:00Z",
@@ -1547,8 +1547,8 @@
       "Hong Kong 50 - Cash|1h": "2026-12-31T04:00:00Z",
       "Hong Kong 50 - Cash|4h": "2026-12-31T04:00:00Z",
       "Hong Kong 50 - Cash|1d": "2027-01-01T00:00:00Z",
-      "Crude Oil West Texas - Cash|15m": "2027-01-02T10:15:00Z",
-      "Crude Oil West Texas - Cash|30m": "2027-01-02T10:00:00Z",
+      "Crude Oil West Texas - Cash|15m": "2027-01-02T10:30:00Z",
+      "Crude Oil West Texas - Cash|30m": "2027-01-02T10:30:00Z",
       "Crude Oil West Texas - Cash|1h": "2027-01-02T10:00:00Z",
       "Crude Oil West Texas - Cash|4h": "2027-01-02T08:00:00Z",
       "Crude Oil West Texas - Cash|1d": "2027-01-01T00:00:00Z"
@@ -1781,19 +1781,19 @@
     "Bitcoin (USD)": {
       "source": "Coinbase BTC-USD spot",
       "timeframe": "15m",
-      "ma200": 48902.53705,
-      "price": 46986.59,
-      "quote_utc": "2027-01-02T10:15:53.481345986+00:00",
-      "pct": -3.9178888573,
+      "ma200": 48883.0204,
+      "price": 47176.07,
+      "quote_utc": "2027-01-02T10:31:11.606684077+00:00",
+      "pct": -3.4919086137,
       "buy_delta": 1
     },
     "Ethereum (USD)": {
       "source": "Coinbase ETH-USD spot",
       "timeframe": "15m",
-      "ma200": 1589.19735,
-      "price": 1522.94,
-      "quote_utc": "2027-01-02T10:15:57.707802644+00:00",
-      "pct": -4.1692336071,
+      "ma200": 1588.6328,
+      "price": 1526.26,
+      "quote_utc": "2027-01-02T10:31:15.254333860+00:00",
+      "pct": -3.9261936427,
       "buy_delta": 1
     },
     "Germany 40 - Cash": null,
@@ -1803,17 +1803,7 @@
   "ma10_locks": {
     "Bitcoin (USD)": "Sell"
   },
-  "reversal_alerts": [
-    {
-      "name": "Bitcoin (USD)",
-      "timeframe": "15m",
-      "order": "先阴后阳",
-      "close_utc": "2027-01-02T10:15:00Z",
-      "source": "Coinbase BTC-USD spot",
-      "text": "🔄 出现反转组合\n【品种】比特币\n【周期】15分钟\n【形态】先阴后阳\n【收盘时间】01-02 23:15 NZ",
-      "telegram": "missing_settings"
-    }
-  ],
+  "reversal_alerts": [],
   "tp1_alerts": [],
   "costs_by_asset": {
     "US NDAQ 100 - Cash": {
@@ -1889,13 +1879,13 @@
     "Bitcoin (USD)": {
       "source": "Coinbase BTC-USD spot",
       "verified": true,
-      "quote_utc": "2027-01-02T10:15:53.481345986+00:00",
+      "quote_utc": "2027-01-02T10:31:11.606684077+00:00",
       "complete": true
     },
     "Ethereum (USD)": {
       "source": "Coinbase ETH-USD spot",
       "verified": true,
-      "quote_utc": "2027-01-02T10:15:57.707802644+00:00",
+      "quote_utc": "2027-01-02T10:31:15.254333860+00:00",
       "complete": true
     },
     "Germany 40 - Cash": {
